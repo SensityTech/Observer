@@ -18,6 +18,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 - An open menu closed as soon as anything on the page scrolled, such as the console following its output. It now closes only when its own button moves away.
 - The time left before a restart read a minute too long just after it was planned: a restart in five minutes showed as six minutes ahead.
+- A settings page left open while someone else saved it kept the values from before, and saving put them back over theirs. The fields nobody touched now follow what is saved, and what you typed stays, also while a save is under way.
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
 - The clips of a death recording never reached a server that players join by a public address, for the same reason as the views. FiveM now serves the views' page as it serves the pages of older resources, from which the game's browser posts to FXServer's HTTP port, and the clips go there in parts of a megabyte.
 

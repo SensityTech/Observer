@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { ApiError } from '../api/client';
+import type { UpdateSettings } from '../api/generated/UpdateSettings';
 import type { UpdatesView } from '../api/generated/UpdatesView';
 import { changeUpdateSettings, updatesQuery } from '../api/updates';
 import { Button } from '../components/Button';
@@ -12,6 +13,7 @@ import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useRestartTime } from '../updates/UpdatesCard';
+import { useDraft } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, GroupNotice, SettingRow, SettingsGroup } from './Row';
 
@@ -59,16 +61,17 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
     const { t } = useI18n();
     const words = t.settings.updates;
     const client = useQueryClient();
-    const [autoInstall, setAutoInstall] = useState(view.autoInstall);
+    const { draft, setDraft, discard, kept } = useDraft({ autoInstall: view.autoInstall });
+    const { autoInstall } = draft;
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const [asking, setAsking] = useState(false);
     const save = useMutation({
-        mutationFn: () => changeUpdateSettings({ autoInstall }),
+        mutationFn: (sent: UpdateSettings) => changeUpdateSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (next) => {
+        onSuccess: (next, sent) => {
             setAsking(false);
             client.setQueryData(updatesQuery.queryKey, next);
-            setAutoInstall(next.autoInstall);
+            kept(sent, { autoInstall: next.autoInstall });
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => {
@@ -81,9 +84,9 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
     useSection({
         changed: changed ? ['autoInstall'] : [],
         pending: save.isPending,
-        save: () => (autoInstall ? setAsking(true) : save.mutate()),
+        save: () => (autoInstall ? setAsking(true) : save.mutate(draft)),
         discard: () => {
-            setAutoInstall(view.autoInstall);
+            discard();
             if (keyboardLeft()) {
                 setOutcome({ tone: 'success', message: words.discarded });
             }
@@ -108,7 +111,7 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
                                 id={ids.control}
                                 aria-describedby={ids.about}
                                 checked={autoInstall}
-                                onChange={(event) => setAutoInstall(event.target.checked)}
+                                onChange={(event) => setDraft({ autoInstall: event.target.checked })}
                             />
                             {view.autoInstall && !changed && <Planned view={view} />}
                         </>
@@ -123,7 +126,7 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
                     footer={
                         <>
                             <Button onClick={() => setAsking(false)}>{t.common.cancel}</Button>
-                            <Button tone="ink" pending={save.isPending} onClick={() => save.mutate()}>
+                            <Button tone="ink" pending={save.isPending} onClick={() => save.mutate(draft)}>
                                 {words.confirm}
                             </Button>
                         </>

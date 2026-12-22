@@ -20,6 +20,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
 import { BuildArchiveSettings } from './BuildArchive';
+import { settled } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, SettingRow, SettingsGroup } from './Row';
 
@@ -95,14 +96,15 @@ function BuildsForm({ status }: { status: ArtifactsStatus }) {
         setDraft(status.settings);
     }
     const save = useMutation({
-        mutationFn: () => saveArtifactSettings({ settings: draft, version: shown.version }),
+        mutationFn: (sent: ArtifactSettings) =>
+            saveArtifactSettings({ settings: sent, version: shown.version }),
         onMutate: () => {
             setOutcome(null);
             setIssues([]);
         },
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             setShown({ settings: saved.settings, version: saved.version });
-            setDraft(saved.settings);
+            setDraft((current) => settled(current, sent, saved.settings));
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => {
@@ -123,7 +125,7 @@ function BuildsForm({ status }: { status: ArtifactsStatus }) {
                 setIssues([{ field: 'keepBuilds', index: null, problem: 'outOfRange' }]);
                 return;
             }
-            save.mutate();
+            save.mutate(draft);
         },
         discard: () => {
             setShown({ settings: status.settings, version: status.version });

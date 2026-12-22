@@ -11,6 +11,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
+import { useDraft } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryLoading, Segmented, SettingRow, SettingsGroup } from './Row';
 
@@ -19,6 +20,9 @@ type Outcome = { tone: 'success' | 'danger'; message: string };
 const MINUTES = ['1', '2', '3', '4', '5'] as const;
 const KEEP_MIN = 10;
 const KEEP_MAX = 1000;
+
+/** The settings as the form holds them. */
+const drafted = (settings: RecordingsSettings) => ({ ...settings, keep: String(settings.keep) });
 
 /** How much a marked player's game keeps, how many recordings the server keeps, and whether the killer's view goes in. */
 export function RecordingsSettingsCard() {
@@ -32,7 +36,7 @@ export function RecordingsSettingsCard() {
                     {t.recordings.settings.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <RecordingsForm stored={settings.data} />
                 </SettingsForm>
@@ -47,21 +51,19 @@ function RecordingsForm({ stored }: { stored: RecordingsSettings }) {
     const me = useMe();
     const client = useQueryClient();
     const canManage = allows(me, Permission.SettingsManage);
-    const [minutes, setMinutes] = useState(stored.minutes);
-    const [keep, setKeep] = useState(String(stored.keep));
-    const [killer, setKiller] = useState(stored.killer);
+    const { draft, setDraft, discard, kept } = useDraft(drafted(stored));
+    const { minutes, keep, killer } = draft;
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
-    const kept = Number(keep);
-    const keepWrong = !Number.isInteger(kept) || kept < KEEP_MIN || kept > KEEP_MAX;
+    const most = Number(keep);
+    const keepWrong = !Number.isInteger(most) || most < KEEP_MIN || most > KEEP_MAX;
     const save = useMutation({
-        mutationFn: () => saveRecordingsSettings({ minutes, keep: kept, killer }),
+        mutationFn: (sent: ReturnType<typeof drafted>) =>
+            saveRecordingsSettings({ ...sent, keep: Number(sent.keep) }),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(recordingsSettingsQuery.queryKey, saved);
-            setMinutes(saved.minutes);
-            setKeep(String(saved.keep));
-            setKiller(saved.killer);
+            kept(sent, drafted(saved));
             setTried(false);
             if (keyboardLeft()) {
                 setOutcome({ tone: 'success', message: words.saved });
@@ -82,13 +84,11 @@ function RecordingsForm({ stored }: { stored: RecordingsSettings }) {
         save: () => {
             setTried(true);
             if (!keepWrong) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setMinutes(stored.minutes);
-            setKeep(String(stored.keep));
-            setKiller(stored.killer);
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -111,7 +111,7 @@ function RecordingsForm({ stored }: { stored: RecordingsSettings }) {
                                 ) as Record<(typeof MINUTES)[number], string>
                             }
                             value={String(minutes) as (typeof MINUTES)[number]}
-                            onChange={(value) => setMinutes(Number(value))}
+                            onChange={(value) => setDraft({ minutes: Number(value) })}
                         />
                     )}
                 </SettingRow>
@@ -131,7 +131,7 @@ function RecordingsForm({ stored }: { stored: RecordingsSettings }) {
                                         tried && keepWrong ? `${ids.control}-error ${ids.about}` : ids.about
                                     }
                                     value={keep}
-                                    onChange={(event) => setKeep(event.target.value)}
+                                    onChange={(event) => setDraft({ keep: event.target.value })}
                                 />
                                 <span className="text-small text-ink-3">{words.recordings}</span>
                             </span>
@@ -149,7 +149,7 @@ function RecordingsForm({ stored }: { stored: RecordingsSettings }) {
                             id={ids.control}
                             aria-describedby={ids.about}
                             checked={killer}
-                            onChange={(event) => setKiller(event.target.checked)}
+                            onChange={(event) => setDraft({ killer: event.target.checked })}
                         />
                     )}
                 </SettingRow>

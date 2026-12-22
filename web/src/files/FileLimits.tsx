@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gauge } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { send } from '../api/client';
 import { fileSettingsQuery } from '../api/files';
@@ -11,9 +11,11 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { UnsavedGuard } from '../components/UnsavedGuard';
 import { errorMessage } from '../i18n/errors';
 import { MEGABIT_RATE, editedAmount, opened } from './FileDialogs';
 import { useI18n } from '../i18n/I18nProvider';
+import { useDraft } from '../settings/draft';
 import '../i18n/en/files';
 
 /** The panel's gigabyte, as Task Manager counts disk space. */
@@ -29,28 +31,43 @@ export function FileLimitsCard({ id }: { id: string }) {
     return (
         <Card id={id} icon={Gauge} title={t.files.limits.title} meta={t.files.limits.about}>
             {settings.isError && <Notice tone="danger">{errorMessage(t, settings.error)}</Notice>}
-            {settings.data && <LimitsForm key={settings.data.version} settings={settings.data} />}
+            {settings.data && <LimitsForm settings={settings.data} />}
         </Card>
     );
 }
+
+const amountsOf = (settings: FileSettings) => ({
+    rate: opened(settings.maxRate, MEGABIT_RATE),
+    floor: opened(settings.diskFloor, GIGABYTE),
+});
+
+/** The limits as the form writes them. */
+const drafted = (settings: FileSettings) => {
+    const { rate, floor } = amountsOf(settings);
+    return {
+        rate: rate.text,
+        floor: floor.text,
+        pending: String(settings.maxPending),
+        perNetwork: String(settings.maxPendingPerNetwork),
+    };
+};
+type Draft = ReturnType<typeof drafted>;
 
 function LimitsForm({ settings }: { settings: FileSettings }) {
     const { t } = useI18n();
     const words = t.files.limits;
     const me = useMe();
     const queryClient = useQueryClient();
-    const shownRate = opened(settings.maxRate, MEGABIT_RATE);
-    const shownFloor = opened(settings.diskFloor, GIGABYTE);
-    const [rate, setRate] = useState(shownRate.text);
-    const [floor, setFloor] = useState(shownFloor.text);
+    const form = useRef<HTMLFormElement>(null);
+    const stored = drafted(settings);
+    const { draft, setDraft, kept } = useDraft(stored);
+    const changed = (Object.keys(stored) as (keyof Draft)[]).some((field) => draft[field] !== stored[field]);
     const [unreadable, setUnreadable] = useState({
         rate: false,
         floor: false,
         pending: false,
         perNetwork: false,
     });
-    const [pending, setPending] = useState(String(settings.maxPending));
-    const [perNetwork, setPerNetwork] = useState(String(settings.maxPendingPerNetwork));
     const [failure, setFailure] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
@@ -60,10 +77,11 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
         if (saving) {
             return;
         }
-        const maxRate = editedAmount(rate, shownRate, MEGABIT_RATE);
-        const diskFloor = editedAmount(floor, shownFloor, GIGABYTE, true);
-        const maxPending = whole(pending);
-        const maxPendingPerNetwork = whole(perNetwork);
+        const shown = amountsOf(settings);
+        const maxRate = editedAmount(draft.rate, shown.rate, MEGABIT_RATE);
+        const diskFloor = editedAmount(draft.floor, shown.floor, GIGABYTE, true);
+        const maxPending = whole(draft.pending);
+        const maxPendingPerNetwork = whole(draft.perNetwork);
         setUnreadable({
             rate: maxRate === undefined,
             floor: diskFloor === undefined || diskFloor === null,
@@ -92,6 +110,7 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
         try {
             const next = await send<FileSettings>('PUT', '/files/settings', change);
             queryClient.setQueryData(fileSettingsQuery.queryKey, next);
+            kept(draft, drafted(next));
             setSaved(true);
         } catch (error) {
             setFailure(errorMessage(t, error));
@@ -102,12 +121,14 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
 
     return (
         <form
+            ref={form}
             className="flex flex-col gap-4"
             onSubmit={(event) => {
                 event.preventDefault();
                 void save();
             }}
         >
+            <UnsavedGuard dirty={changed} onSave={() => changed && void save()} of={form} />
             {readOnly && <Notice tone="neutral">{words.ownerOnly}</Notice>}
             {failure && <Notice tone="danger">{failure}</Notice>}
             {saved && <Notice tone="success">{words.saved}</Notice>}
@@ -118,8 +139,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                     error={unreadable.rate ? t.files.amountInvalid : undefined}
                     inputMode="decimal"
                     readOnly={readOnly}
-                    value={rate}
-                    onChange={(event) => setRate(event.target.value)}
+                    value={draft.rate}
+                    onChange={(event) => setDraft({ rate: event.target.value })}
                 />
                 <TextField
                     label={words.floor}
@@ -127,8 +148,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                     error={unreadable.floor ? t.files.amountInvalid : undefined}
                     inputMode="decimal"
                     readOnly={readOnly}
-                    value={floor}
-                    onChange={(event) => setFloor(event.target.value)}
+                    value={draft.floor}
+                    onChange={(event) => setDraft({ floor: event.target.value })}
                 />
                 <TextField
                     label={words.pending}
@@ -136,8 +157,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                     error={unreadable.pending ? t.files.countInvalid : undefined}
                     inputMode="numeric"
                     readOnly={readOnly}
-                    value={pending}
-                    onChange={(event) => setPending(event.target.value)}
+                    value={draft.pending}
+                    onChange={(event) => setDraft({ pending: event.target.value })}
                 />
                 <TextField
                     label={words.perNetwork}
@@ -145,8 +166,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                     error={unreadable.perNetwork ? t.files.countInvalid : undefined}
                     inputMode="numeric"
                     readOnly={readOnly}
-                    value={perNetwork}
-                    onChange={(event) => setPerNetwork(event.target.value)}
+                    value={draft.perNetwork}
+                    onChange={(event) => setDraft({ perNetwork: event.target.value })}
                 />
             </div>
             {!readOnly && (

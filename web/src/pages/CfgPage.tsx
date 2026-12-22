@@ -42,10 +42,9 @@ type Done = 'saved' | 'restored' | null;
 export function CfgPage() {
     const { t } = useI18n();
     const words = t.cfg;
-    const document = useQuery(cfgQuery);
-    const [done, setDone] = useState<Done>(null);
+    const read = useQuery(cfgQuery);
 
-    if (document.isPending) {
+    if (read.isPending) {
         return (
             <>
                 <div className="page-head">
@@ -62,19 +61,10 @@ export function CfgPage() {
             </>
         );
     }
-    if (document.isError) {
-        return <Unreadable error={document.error} onRetry={() => void document.refetch()} />;
+    if (read.data === undefined) {
+        return <Unreadable error={read.error} onRetry={() => void read.refetch()} />;
     }
-    // A save or a version put back gives another file: the edit starts over from it.
-    return (
-        <Editor
-            key={document.data.base}
-            document={document.data}
-            done={done}
-            onDone={setDone}
-            reading={document.isFetching}
-        />
-    );
+    return <Editor first={read.data} />;
 }
 
 const REFUSALS = new Set<string>([
@@ -88,8 +78,20 @@ const REFUSALS = new Set<string>([
     'holdsMarks',
 ] satisfies CfgRefusal[]);
 
-/** Why the cfg is not edited from here, and the way out when there is one in the panel. */
 function Unreadable({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+    const { t } = useI18n();
+    return (
+        <>
+            <div className="page-head">
+                <h1 className="page-title">{t.cfg.title}</h1>
+            </div>
+            <Unread error={error} onRetry={onRetry} />
+        </>
+    );
+}
+
+/** Why the cfg is not edited from here, and the way out when there is one in the panel. */
+function Unread({ error, onRetry }: { error: unknown; onRetry: () => void }) {
     const { t } = useI18n();
     const words = t.cfg;
     const reason =
@@ -98,100 +100,111 @@ function Unreadable({ error, onRetry }: { error: unknown; onRetry: () => void })
             : null;
     const known = reason !== null && REFUSALS.has(reason) ? (reason as CfgRefusal) : null;
     return (
-        <>
-            <div className="page-head">
-                <h1 className="page-title">{words.title}</h1>
+        <Notice tone={known === null ? 'danger' : 'warning'}>
+            <div className="flex flex-col items-start gap-2">
+                <p>{known === null ? errorMessage(t, error) : words.refused[known]}</p>
+                {known === 'notConfigured' ? (
+                    <Link
+                        to="/server/setup"
+                        className="inline-flex items-center gap-1.5 font-medium text-ink underline-offset-2 hover:underline max-md:min-h-11"
+                    >
+                        {words.openSetup}
+                        <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </Link>
+                ) : (
+                    <Button size="sm" onClick={onRetry}>
+                        {words.readAgain}
+                    </Button>
+                )}
             </div>
-            <Notice tone={known === null ? 'danger' : 'warning'}>
-                <div className="flex flex-col items-start gap-2">
-                    <p>{known === null ? errorMessage(t, error) : words.refused[known]}</p>
-                    {known === 'notConfigured' ? (
-                        <Link
-                            to="/server/setup"
-                            className="inline-flex items-center gap-1.5 font-medium text-ink underline-offset-2 hover:underline max-md:min-h-11"
-                        >
-                            {words.openSetup}
-                            <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                        </Link>
-                    ) : (
-                        <Button size="sm" onClick={onRetry}>
-                            {words.readAgain}
-                        </Button>
-                    )}
-                </div>
-            </Notice>
-        </>
+        </Notice>
     );
 }
 
-/** The text the guided changes apply to, and its outline once it is known. */
-type Edit = { text: string; outline: CfgOutline | null; guided: Guided };
+/** The file it started from, the text the guided changes apply to, and its outline once it is known. */
+type Edit = { from: CfgDocument; text: string; outline: CfgOutline | null; guided: Guided };
 
-function Editor({
-    document,
-    done,
-    onDone,
-    reading,
-}: {
-    document: CfgDocument;
-    done: Done;
-    onDone: (done: Done) => void;
-    reading: boolean;
-}) {
+const untouched = (from: CfgDocument): Edit => ({
+    from,
+    text: from.text,
+    outline: from.check.outline,
+    guided: UNTOUCHED,
+});
+
+const draftOf = ({ text, outline, guided }: Edit) =>
+    outline !== null && touched(guided) ? applyGuided(text, outline, guided) : text;
+
+function Editor({ first }: { first: CfgDocument }) {
     const { t, format } = useI18n();
     const words = t.cfg;
     const client = useQueryClient();
     const checksId = useId();
+    // Read here too: a save's answer is then the latest as soon as its edit starts over from it.
+    const { data: latest = first, error: unread, isFetching: reading, refetch } = useQuery(cfgQuery);
     const [view, setView] = useState<View>('guided');
-    const [edit, setEdit] = useState<Edit>({
-        text: document.text,
-        outline: document.check.outline,
-        guided: UNTOUCHED,
-    });
+    const [edit, setEdit] = useState(() => untouched(first));
+    const [done, setDone] = useState<Done>(null);
     const [jump, setJump] = useState<{ line: number; at: number } | null>(null);
     const [dialog, setDialog] = useState<'changes' | 'versions' | null>(null);
 
-    const draft = useMemo(
-        () =>
-            edit.outline !== null && touched(edit.guided)
-                ? applyGuided(edit.text, edit.outline, edit.guided)
-                : edit.text,
-        [edit],
-    );
-    const dirty = draft !== document.text;
+    const draft = useMemo(() => draftOf(edit), [edit]);
+    const dirty = draft !== edit.from.text;
+    const moved = edit.from.base !== latest.base;
+    if (moved && !dirty) {
+        setEdit(untouched(latest));
+    }
+    // An edit keeps the file it started from when another takes its place on disk.
+    const document = moved ? edit.from : latest;
     const settled = useDebounced(draft, REVIEW_AFTER_MS);
-    const untouched = settled === document.text;
+    const unchanged = settled === document.text;
     const read = useQuery({
         ...cfgReviewQuery(settled),
-        enabled: !untouched,
+        enabled: !unchanged,
         placeholderData: keepPreviousData,
     });
     // The latest reading, of an earlier text while the next one is awaited.
-    const review = untouched ? document.check : (read.data ?? document.check);
-    const fresh = settled === draft && (untouched || (read.data !== undefined && !read.isPlaceholderData));
+    const review = unchanged ? document.check : (read.data ?? document.check);
+    const fresh = settled === draft && (unchanged || (read.data !== undefined && !read.isPlaceholderData));
     // The outline of the text itself, not of what the guided changes make of it.
     const outline = edit.outline ?? (fresh && !touched(edit.guided) ? review.outline : null);
 
     const accept = (next: CfgDocument, what: Done) => {
         client.setQueryData(cfgQuery.queryKey, next);
         void client.invalidateQueries({ queryKey: cfgVersionsQuery.queryKey });
-        onDone(what);
+        setDone(what);
     };
     const save = useMutation({
-        mutationFn: () => saveCfg({ text: draft, base: document.base }),
-        onMutate: () => onDone(null),
-        onSuccess: (saved) => accept(saved, 'saved'),
+        mutationFn: (text: string) => saveCfg({ text, base: document.base }),
+        onMutate: () => setDone(null),
+        onSuccess: (saved, text) => {
+            accept(saved, 'saved');
+            setEdit((now) => {
+                if (draftOf(now) === text) {
+                    return untouched(saved);
+                }
+                // What was typed meanwhile stays. Its marks stand for the secrets of the file as saved
+                // only when the text came back as it was sent: else the next save is refused.
+                return saved.text === text ? { ...now, from: saved } : now;
+            });
+        },
     });
     const conflict = save.error instanceof ApiError && save.error.code === 'cfg_changed';
+    const readAgain = async () => {
+        const again = await refetch();
+        if (again.isSuccess) {
+            save.reset();
+            setEdit(untouched(again.data));
+        }
+    };
 
     const write = (text: string) => {
-        onDone(null);
-        setEdit({ text, outline: null, guided: UNTOUCHED });
+        setDone(null);
+        setEdit({ from: document, text, outline: null, guided: UNTOUCHED });
     };
     const show = (next: View) => {
         // The File view edits the text itself: what the fields changed is written into it first.
         if (next === 'file' && touched(edit.guided)) {
-            setEdit({ text: draft, outline: null, guided: UNTOUCHED });
+            setEdit({ from: document, text: draft, outline: null, guided: UNTOUCHED });
         }
         setView(next);
     };
@@ -223,9 +236,12 @@ function Editor({
     const started = document.check.outline.resources.filter((resource) => resource.enabled).length;
     const changed = Math.max(review.added, review.removed);
 
+    if (unread !== null && !dirty) {
+        return <Unreadable error={unread} onRetry={() => void refetch()} />;
+    }
     return (
         <>
-            <UnsavedGuard dirty={dirty} onSave={() => dirty && !save.isPending && save.mutate()} />
+            <UnsavedGuard dirty={dirty} onSave={() => dirty && !save.isPending && save.mutate(draft)} />
             <div className="page-head">
                 <h1 className="page-title font-mono [font-variant-ligatures:none]">{document.file}</h1>
                 <Segmented
@@ -247,16 +263,19 @@ function Editor({
                 ].join(' · ')}
             </p>
             {done !== null && !dirty && <Notice tone="success">{words.done[done]}</Notice>}
-            {save.isError && (
-                <Notice tone="danger">
+            {unread !== null && <Unread error={unread} onRetry={() => void refetch()} />}
+            {(save.isError || moved) && (
+                <Notice tone={save.isError ? 'danger' : 'warning'}>
                     <div className="flex flex-col items-start gap-2">
-                        <p>{conflict ? words.conflict : words.failed(errorMessage(t, save.error))}</p>
-                        {conflict && (
-                            <Button
-                                size="sm"
-                                pending={reading}
-                                onClick={() => void client.invalidateQueries({ queryKey: cfgQuery.queryKey })}
-                            >
+                        <p>
+                            {!save.isError
+                                ? words.moved
+                                : conflict
+                                  ? words.conflict
+                                  : words.failed(errorMessage(t, save.error))}
+                        </p>
+                        {(conflict || moved) && (
+                            <Button size="sm" pending={reading} onClick={() => void readAgain()}>
                                 {words.readAgain}
                             </Button>
                         )}
@@ -294,8 +313,8 @@ function Editor({
                             outline={outline}
                             guided={edit.guided}
                             onChange={(guided) => {
-                                onDone(null);
-                                setEdit({ text: edit.text, outline, guided });
+                                setDone(null);
+                                setEdit({ from: document, text: edit.text, outline, guided });
                             }}
                         />
                     )}
@@ -367,11 +386,7 @@ function Editor({
                                 tone="ghost"
                                 onClick={() => {
                                     save.reset();
-                                    setEdit({
-                                        text: document.text,
-                                        outline: document.check.outline,
-                                        guided: UNTOUCHED,
-                                    });
+                                    setEdit(untouched(latest));
                                 }}
                             >
                                 {words.bar.discard}
@@ -384,7 +399,7 @@ function Editor({
                         disabled={!dirty}
                         pending={save.isPending}
                         aria-keyshortcuts="Control+S"
-                        onClick={() => save.mutate()}
+                        onClick={() => save.mutate(draft)}
                     >
                         {words.bar.save}
                         <SaveKeys />
@@ -399,6 +414,7 @@ function Editor({
                     onRestored={(restored) => {
                         setDialog(null);
                         accept(restored, 'restored');
+                        setEdit(untouched(restored));
                     }}
                     onClose={() => setDialog(null)}
                 />

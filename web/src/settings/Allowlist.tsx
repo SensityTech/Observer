@@ -14,6 +14,7 @@ import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { fill } from '../lib/fill';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { MessageEditor } from './MessageEditor';
 import { CategoryHead, SettingRow, SettingsGroup } from './Row';
@@ -56,7 +57,7 @@ export function AllowlistSettings() {
                     {t.settings.allowlist.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <AllowlistForm stored={settings.data} />
                 </SettingsForm>
@@ -72,7 +73,7 @@ function AllowlistForm({ stored }: { stored: Settings }) {
     const client = useQueryClient();
     const admission = useAdmission();
     const canManage = allows(me, Permission.SettingsManage);
-    const [draft, setDraft] = useState(stored);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const messageProblem =
@@ -86,11 +87,11 @@ function AllowlistForm({ stored }: { stored: Settings }) {
         ...(draft.message !== stored.message ? (['allowlistMessage'] as const) : []),
     ];
     const save = useMutation({
-        mutationFn: () => saveAllowlistSettings(draft),
+        mutationFn: (sent: Settings) => saveAllowlistSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(allowlistSettingsQuery.queryKey, saved);
-            setDraft(saved);
+            kept(sent, saved);
             setTried(false);
             setOutcome({ tone: 'success', message: words.saved });
         },
@@ -102,11 +103,11 @@ function AllowlistForm({ stored }: { stored: Settings }) {
         save: () => {
             setTried(true);
             if (messageProblem === null) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setDraft(stored);
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },

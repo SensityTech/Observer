@@ -13,6 +13,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
 import { Confirm } from '../users/UserDialogs';
 import { CredentialSecret, CredentialText } from './Credentials';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, SettingRow, SettingsGroup } from './Row';
 import type { SettingId } from './catalog';
@@ -26,14 +27,14 @@ export function LiveKitSettings() {
     const words = t.settings.livekit;
     const settings = useQuery(livekitSettingsQuery);
     const on = settings.data !== null && settings.data !== undefined;
-    // Above the form, which starts afresh from each version saved.
+    // Above the form, which starts afresh once it is turned on or off.
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     return (
         <>
             <CategoryHead
                 category="livekit"
                 aside={
-                    settings.isSuccess ? (
+                    settings.data !== undefined ? (
                         <Chip tone={on ? 'success' : 'neutral'}>{on ? words.on : words.off}</Chip>
                     ) : undefined
                 }
@@ -44,15 +45,11 @@ export function LiveKitSettings() {
                     {words.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <>
                     {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
                     <SettingsForm>
-                        <LiveKitForm
-                            key={settings.data?.version ?? 0}
-                            stored={settings.data}
-                            onOutcome={setOutcome}
-                        />
+                        <LiveKitForm key={on ? 'on' : 'off'} stored={settings.data} onOutcome={setOutcome} />
                     </SettingsForm>
                     {settings.data !== null && <Forget />}
                 </>
@@ -60,6 +57,15 @@ export function LiveKitSettings() {
         </>
     );
 }
+
+type Draft = { url: string; key: string; secret: string | null };
+
+/** The server as the form holds it. A secret left `null` stays as stored; a string replaces it. */
+const drafted = (stored: Stored | null): Draft => ({
+    url: stored?.url ?? '',
+    key: stored?.apiKey ?? '',
+    secret: stored === null ? '' : null,
+});
 
 function LiveKitForm({
     stored,
@@ -71,25 +77,25 @@ function LiveKitForm({
     const { t, format } = useI18n();
     const words = t.settings.livekit;
     const client = useQueryClient();
-    const [url, setUrl] = useState(stored?.url ?? '');
-    const [key, setKey] = useState(stored?.apiKey ?? '');
-    const [secret, setSecret] = useState<string | null>(stored === null ? '' : null);
+    const { draft, setDraft, discard, kept } = useDraft(drafted(stored));
+    const { url, key, secret } = draft;
     const [wrong, setWrong] = useState<{ field: Field; message: string } | null>(null);
 
     const save = useMutation({
-        mutationFn: () =>
+        mutationFn: (sent: Draft) =>
             saveLiveKitSettings({
-                url: url.trim(),
-                apiKey: key.trim(),
-                ...(secret === null ? {} : { apiSecret: secret.trim() }),
+                url: sent.url.trim(),
+                apiKey: sent.key.trim(),
+                ...(sent.secret === null ? {} : { apiSecret: sent.secret.trim() }),
                 ...(stored === null ? {} : { version: stored.version }),
             }),
         onMutate: () => {
             setOutcome(null);
             setWrong(null);
         },
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(livekitSettingsQuery.queryKey, saved);
+            kept(sent, drafted(saved));
             void client.invalidateQueries({ queryKey: viewsStatusQuery.queryKey });
             setOutcome({ tone: 'success', message: stored === null ? words.turnedOn : words.saved });
         },
@@ -113,11 +119,9 @@ function LiveKitForm({
     useSection({
         changed,
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => save.mutate(draft),
         discard: () => {
-            setUrl(stored?.url ?? '');
-            setKey(stored?.apiKey ?? '');
-            setSecret(stored === null ? '' : null);
+            discard();
             setWrong(null);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -152,7 +156,7 @@ function LiveKitForm({
                             id={ids.control}
                             about={ids.about}
                             value={url}
-                            onChange={setUrl}
+                            onChange={(typed) => setDraft({ url: typed })}
                             error={errorOf('url')}
                             mono
                         />
@@ -164,7 +168,7 @@ function LiveKitForm({
                             id={ids.control}
                             about={ids.about}
                             value={key}
-                            onChange={setKey}
+                            onChange={(typed) => setDraft({ key: typed })}
                             error={errorOf('apiKey')}
                             mono
                         />
@@ -177,7 +181,7 @@ function LiveKitForm({
                             about={ids.about}
                             name={words.secretName}
                             value={secret}
-                            onChange={setSecret}
+                            onChange={(typed) => setDraft({ secret: typed })}
                             error={errorOf('apiSecret')}
                         />
                     )}

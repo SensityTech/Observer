@@ -17,6 +17,7 @@ import { TextArea } from '../components/TextArea';
 import { errorMessage } from '../i18n/errors';
 import { formatDateTime } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
+import { useDraft } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, SettingRow, SettingsGroup } from './Row';
 
@@ -224,16 +225,16 @@ function LimitsForm({ stored }: { stored: Limits }) {
     const { t } = useI18n();
     const words = t.settings.node;
     const client = useQueryClient();
-    const [limits, setLimits] = useState(stored);
+    const { draft: limits, setDraft: setLimits, discard, kept } = useDraft(stored);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const [asking, setAsking] = useState(false);
     const save = useMutation({
-        mutationFn: () => changeNodeSettings(limits),
+        mutationFn: (sent: Limits) => changeNodeSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (link: NodeLink) => {
+        onSuccess: (link: NodeLink, sent) => {
             setAsking(false);
             client.setQueryData(nodeLinkQuery.queryKey, link);
-            setLimits(link.settings);
+            kept(sent, link.settings);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => {
@@ -251,9 +252,9 @@ function LimitsForm({ stored }: { stored: Limits }) {
             ...(loopbackChanged ? ['nodeLoopbackPanel' as const] : []),
         ],
         pending: save.isPending,
-        save: () => (cutsOff ? setAsking(true) : save.mutate()),
+        save: () => (cutsOff ? setAsking(true) : save.mutate(limits)),
         discard: () => {
-            setLimits(stored);
+            discard();
             if (keyboardLeft()) {
                 setOutcome({ tone: 'success', message: words.discarded });
             }
@@ -295,7 +296,11 @@ function LimitsForm({ stored }: { stored: Limits }) {
                     footer={
                         <>
                             <Button onClick={() => setAsking(false)}>{t.common.cancel}</Button>
-                            <Button tone="danger" pending={save.isPending} onClick={() => save.mutate()}>
+                            <Button
+                                tone="danger"
+                                pending={save.isPending}
+                                onClick={() => save.mutate(limits)}
+                            >
                                 {words.awayConfirm}
                             </Button>
                         </>

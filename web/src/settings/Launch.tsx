@@ -39,6 +39,7 @@ import { useServerStatus } from '../server/context';
 import { isRunning } from '../server/state';
 import { anchorOf, type SettingId } from './catalog';
 import { CfgConflict, CfgOnly, ConvarFacts, ConvarNames, ConvarValues, useConvars } from './Convars';
+import { settled } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, SettingRow, SettingsGroup, type RowIds } from './Row';
 import '../i18n/en/serverSetup';
@@ -140,7 +141,6 @@ export function LaunchSettings() {
                     {t.server.loadFailed} {errorMessage(t, launch.error)}
                 </Notice>
             )}
-            {/* A failed refetch keeps the data it had: the form, and what was typed in it, stay. */}
             {launch.data !== undefined && (
                 <SettingsForm>
                     <LaunchForm saved={launch.data} />
@@ -197,18 +197,22 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
     const changed = changedSettings(baseline, draft);
     const stale = (saved?.version ?? null) !== (shown?.version ?? null);
 
-    const startFrom = (stored: StoredLaunch | null) => {
+    const typed = { fields, rows, minutes, hold };
+    /** Shows `stored`, under what was typed since `sent` was. */
+    const startFrom = (stored: StoredLaunch | null, sent = typed) => {
         const settings = stored?.settings ?? DEFAULT_LAUNCH;
         setShown(stored);
-        setFields(settings);
-        setMinutes(minutesOf(settings));
-        setHold(String(settings.stopHoldSeconds));
+        setFields((current) => settled(current, sent.fields, settings));
+        setMinutes((current) => (current === sent.minutes ? minutesOf(settings) : current));
+        setHold((current) => (current === sent.hold ? String(settings.stopHoldSeconds) : current));
         // Rows keep their ids by position, so their inputs, and the keyboard in one, stay put.
         setRows((current) =>
-            settings.extraArguments.map((argument, index) => ({
-                id: current[index]?.id ?? ++lastRow,
-                ...argument,
-            })),
+            current === sent.rows
+                ? settings.extraArguments.map((argument, index) => ({
+                      id: current[index]?.id ?? ++lastRow,
+                      ...argument,
+                  }))
+                : current,
         );
     };
 
@@ -220,13 +224,13 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
 
     // What the save started from goes with it: by the time it answers, the form may show another.
     const save = useMutation({
-        mutationFn: ({ settings }: { settings: Settings; before: Settings }) =>
+        mutationFn: ({ settings }: { settings: Settings; before: Settings; sent: typeof typed }) =>
             saveLaunch({ settings, version: shown?.version ?? null }),
-        onSuccess: (stored, { settings, before }) => {
+        onSuccess: (stored, { settings, before, sent }) => {
             queryClient.setQueryData(launchQuery.queryKey, stored);
             // The folder or the cfg may have changed, and with them what the cfg sets.
             void queryClient.invalidateQueries({ queryKey: cfgConvarsQuery.queryKey });
-            startFrom(stored);
+            startFrom(stored, sent);
             setIssues([]);
             setOutcome({ tone: 'success', message: savedMessage(t, before, settings) });
         },
@@ -290,7 +294,7 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
                 ]);
                 return;
             }
-            save.mutate({ settings: cleaned(draft), before: baseline });
+            save.mutate({ settings: cleaned(draft), before: baseline, sent: typed });
         },
         discard: () => {
             startFrom(saved);

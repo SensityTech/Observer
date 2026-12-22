@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ENDS_EXAMPLES, STANDARD_MESSAGES } from '../api/bans';
@@ -127,6 +127,22 @@ describe('Bans settings', () => {
         ]);
         expect(screen.getByText(words.saved)).not.toBeNull();
         expect(screen.queryByRole('button', { name: bar.save })).toBeNull();
+    });
+
+    it('should keep what is typed when the settings cannot be read again', async () => {
+        const fetch = serve();
+        const { client } = await openSettings('/settings/bans');
+        fireEvent.change(message(), { target: { value: 'Out: {reason}' } });
+
+        fetch.mockImplementation(async () =>
+            Response.json({ code: 'internal', params: {} }, { status: 500 }),
+        );
+        await act(() => client.refetchQueries());
+        await settle();
+
+        expect(screen.getAllByText(words.loadFailed, { exact: false })).not.toEqual([]);
+        expect(message().value).toBe('Out: {reason}');
+        expect(screen.getByRole('button', { name: bar.save })).not.toBeNull();
     });
 
     it('should ask before another category while a change is not saved, even behind a search', async () => {

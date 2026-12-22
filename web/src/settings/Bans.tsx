@@ -39,6 +39,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/locales';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/fill';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { KickSettings } from './Kicks';
 import { MessageEditor } from './MessageEditor';
@@ -68,17 +69,19 @@ const draftFrom = (stored: Settings): Draft => ({
 const sameTemplate = (one: BanTemplate, other: BanTemplate | undefined) =>
     one.reason === other?.reason && one.minutes === other.minutes;
 
+const tokensOf = (draft: Draft) =>
+    /^\d+$/.test(draft.tokenMatches.trim()) ? Number(draft.tokenMatches.trim()) : Number.NaN;
+
+const nextKey = (rows: Row[]) => 1 + Math.max(-1, ...rows.map((row) => row.key));
+
 /** The standard message still as it came speaks the language chosen; one the owner wrote stays theirs. */
 const speaking = (language: Language) => (current: Draft) => ({
-    ...current,
     language,
     message:
         current.message.trim() === STANDARD_MESSAGES[current.language]
             ? STANDARD_MESSAGES[language]
             : current.message,
 });
-
-const templatesOf = (rows: Row[]) => (current: Draft) => ({ ...current, templates: rows });
 
 /**
  * What banned and kicked players read, how much of a ban a player must show to be refused, and the
@@ -119,7 +122,7 @@ export function BansSettings() {
                     {t.settings.bans.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <BansForm stored={settings.data} onAsk={setAsking} />
                     <KickSettings />
@@ -145,11 +148,10 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
     const me = useMe();
     const client = useQueryClient();
     const canManage = allows(me, Permission.SettingsManage);
-    const [draft, setDraft] = useState(() => draftFrom(stored));
-    const nextKey = useRef(stored.templates.length);
+    const { draft, setDraft, discard, kept } = useDraft(draftFrom(stored));
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
-    const tokens = /^\d+$/.test(draft.tokenMatches.trim()) ? Number(draft.tokenMatches.trim()) : Number.NaN;
+    const tokens = tokensOf(draft);
     const messageProblem =
         draft.message.trim() === ''
             ? words.messageMissing
@@ -168,19 +170,18 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
         ...(templatesChanged ? (['banTemplates'] as const) : []),
     ];
     const save = useMutation({
-        mutationFn: () =>
+        mutationFn: (sent: Draft) =>
             saveBansSettings({
-                message: draft.message,
-                language: draft.language,
-                tokenMatches: tokens,
-                templates: draft.templates.map(({ reason, minutes }) => ({ reason, minutes })),
+                message: sent.message,
+                language: sent.language,
+                tokenMatches: tokensOf(sent),
+                templates: sent.templates.map(({ reason, minutes }) => ({ reason, minutes })),
             }),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(bansSettingsQuery.queryKey, saved);
             client.setQueryData(banTemplatesQuery.queryKey, saved.templates);
-            setDraft(draftFrom(saved));
-            nextKey.current = saved.templates.length;
+            kept(sent, draftFrom(saved));
             setTried(false);
             setOutcome({ tone: 'success', message: words.saved });
         },
@@ -192,12 +193,11 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
         save: () => {
             setTried(true);
             if (messageProblem === null && tokensProblem === null) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setDraft(draftFrom(stored));
-            nextKey.current = stored.templates.length;
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -235,26 +235,26 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
         // At an end of the list its own arrow goes off: the other one takes the keyboard.
         const atEnd = way === 'up' ? to === 0 : to === rows.length - 1;
         focusNext.current = `${atEnd ? (way === 'up' ? 'down' : 'up') : way} ${row.key}`;
-        setDraft(templatesOf(rows));
+        setDraft({ templates: rows });
     };
     const remove = (index: number) => {
         const next = draft.templates[index + 1] ?? draft.templates[index - 1];
         focusNext.current = next === undefined ? 'add' : `remove ${next.key}`;
-        setDraft(templatesOf(draft.templates.filter((_, each) => each !== index)));
+        setDraft({ templates: draft.templates.filter((_, each) => each !== index) });
     };
     const ask = (row: Row | null) =>
         onAsk({
             template: row,
             others: draft.templates.filter((each) => each.key !== row?.key),
             onSave: (template) =>
-                setDraft((current) => ({
-                    ...current,
+                // Found by what it says: a colleague may have moved or removed it since it opened.
+                setDraft(({ templates }) => ({
                     templates:
-                        row === null
-                            ? [...current.templates, { ...template, key: nextKey.current++ }]
-                            : current.templates.map((each) =>
-                                  each.key === row.key ? { ...template, key: row.key } : each,
-                              ),
+                        row !== null && templates.some((each) => sameTemplate(each, row))
+                            ? templates.map((each) =>
+                                  sameTemplate(each, row) ? { ...template, key: each.key } : each,
+                              )
+                            : [...templates, { ...template, key: nextKey(templates) }],
                 })),
         });
     const full = draft.templates.length >= MAX_TEMPLATES;

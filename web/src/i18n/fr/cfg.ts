@@ -21,6 +21,7 @@ export const cfg = section('cfg', {
     },
     conflict:
         'Le fichier a changé sur le disque depuis sa lecture ici\u00a0: rien n’a été enregistré. Copiez ce qu’il vous faut depuis la vue Fichier, puis relisez le fichier.',
+    moved: 'Le fichier a changé sur le disque pendant que vous le modifiiez\u00a0: un enregistrement serait refusé. Copiez ce qu’il vous faut depuis la vue Fichier, puis relisez le fichier.',
     readAgain: 'Relire le fichier',
     failed: (reason) => `Rien n’a été enregistré. ${reason}`,
     openSetup: 'Ouvrir la configuration du serveur',

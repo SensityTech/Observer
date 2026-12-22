@@ -31,6 +31,7 @@ import { cn } from '../lib/cn';
 import { FormerName } from '../players/words';
 import { fill } from '../lib/fill';
 import { useDebounced } from '../lib/useDebounced';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { MessageEditor } from './MessageEditor';
 import { CategoryHead, SettingRow, SettingsGroup, type RowIds } from './Row';
@@ -73,7 +74,7 @@ export function MaintenanceSettings() {
                     {t.settings.maintenance.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <MaintenanceForm stored={settings.data} />
                 </SettingsForm>
@@ -89,7 +90,7 @@ function MaintenanceForm({ stored }: { stored: Settings }) {
     const client = useQueryClient();
     const maintenance = useAdmission()?.maintenance;
     const canManage = allows(me, Permission.SettingsManage);
-    const [draft, setDraft] = useState(() => drafted(stored));
+    const { draft, setDraft, discard, kept } = useDraft(drafted(stored));
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const serverName = draft.serverName.trim();
@@ -105,15 +106,12 @@ function MaintenanceForm({ stored }: { stored: Settings }) {
         ...(serverName === (stored.serverName ?? '') ? [] : (['maintenanceServerName'] as const)),
     ];
     const save = useMutation({
-        mutationFn: () =>
-            saveMaintenanceSettings({
-                message: draft.message,
-                serverName: serverName === '' ? null : serverName,
-            }),
+        mutationFn: (sent: ReturnType<typeof drafted>) =>
+            saveMaintenanceSettings({ message: sent.message, serverName: sent.serverName.trim() || null }),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(maintenanceSettingsQuery.queryKey, saved);
-            setDraft(drafted(saved));
+            kept(sent, drafted(saved));
             setTried(false);
             setOutcome({ tone: 'success', message: words.saved });
         },
@@ -125,11 +123,11 @@ function MaintenanceForm({ stored }: { stored: Settings }) {
         save: () => {
             setTried(true);
             if (messageProblem === null && nameProblem === null) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setDraft(drafted(stored));
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },

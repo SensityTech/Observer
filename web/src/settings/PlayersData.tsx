@@ -27,6 +27,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useVisit } from '../players/words';
 import { useSchedule } from '../schedule/context';
+import { useDraft } from './draft';
 import { useSection } from './Form';
 import { GroupNotice, SettingRow, SettingsGroup } from './Row';
 
@@ -93,18 +94,18 @@ function RetentionForm({ saved }: { saved: PlayersSettings }) {
     const words = t.players.data;
     const client = useQueryClient();
     const keepId = useId();
-    const [draft, setDraft] = useState(() => draftOf(saved));
+    const stored = draftOf(saved);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
     const [checked, setChecked] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const issues = checked ? retentionIssues(settingsOf(draft)) : [];
-    const kept = draftOf(saved);
-    const changed = (Object.keys(draft) as (keyof Draft)[]).filter((key) => draft[key] !== kept[key]);
+    const changed = (Object.keys(draft) as (keyof Draft)[]).filter((key) => draft[key] !== stored[key]);
     const save = useMutation({
-        mutationFn: () => savePlayersSettings(settingsOf(draft)),
+        mutationFn: (sent: Draft) => savePlayersSettings(settingsOf(sent)),
         onMutate: () => setOutcome(null),
-        onSuccess: (stored) => {
-            client.setQueryData(playersSettingsQuery.queryKey, stored);
-            setDraft(draftOf(stored));
+        onSuccess: (next, sent) => {
+            client.setQueryData(playersSettingsQuery.queryKey, next);
+            kept(sent, draftOf(next));
             setChecked(false);
             setOutcome({ tone: 'success', message: words.saved });
         },
@@ -117,11 +118,11 @@ function RetentionForm({ saved }: { saved: PlayersSettings }) {
         save: () => {
             setChecked(true);
             if (retentionIssues(settingsOf(draft)).length === 0) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setDraft(draftOf(saved));
+            discard();
             setChecked(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },

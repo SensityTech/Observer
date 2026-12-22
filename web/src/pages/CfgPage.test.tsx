@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cfgQuery } from '../api/cfg';
 import type { CfgDocument } from '../api/generated/CfgDocument';
 import type { CfgReview } from '../api/generated/CfgReview';
 import { en } from '../i18n/english';
@@ -69,8 +70,9 @@ const DOCUMENT: CfgDocument = {
 type Call = { method: string; path: string; body: unknown };
 
 /** The page over an API that answers each route with what `answers` gives it, and keeps the calls. */
-const page = (answers: Partial<Record<string, (body: unknown) => Response>> = {}) => {
+const page = (answers: Partial<Record<string, (body: unknown) => Response | Promise<Response>>> = {}) => {
     const calls: Call[] = [];
+    const client = new QueryClient();
     vi.stubGlobal(
         'fetch',
         vi.fn(async (url: string, init?: RequestInit) => {
@@ -89,7 +91,7 @@ const page = (answers: Partial<Record<string, (body: unknown) => Response>> = {}
         }),
     );
     const view = render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
             <I18nProvider>
                 <CfgPage />
             </I18nProvider>
@@ -97,10 +99,17 @@ const page = (answers: Partial<Record<string, (body: unknown) => Response>> = {}
     );
     const sent = (method: string, path: string) =>
         calls.filter((call) => call.method === method && call.path === path);
-    return { ...view, calls, sent };
+    /** Read again, as when the live link comes back. */
+    const reread = () => act(() => client.refetchQueries({ queryKey: cfgQuery.queryKey }));
+    return { ...view, calls, sent, reread };
 };
 
 const words = en.cfg;
+const save = () => fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+
+const found = () => Response.json(DOCUMENT);
+const missing = () =>
+    Response.json({ code: 'cfg_not_editable', params: { reason: 'missing' } }, { status: 409 });
 
 describe('CfgPage', () => {
     afterEach(() => {
@@ -200,6 +209,125 @@ describe('CfgPage', () => {
         expect(sent('GET', '/cfg')).toHaveLength(1);
         fireEvent.click(getByRole('button', { name: words.readAgain }));
         await waitFor(() => expect(sent('GET', '/cfg')).toHaveLength(2));
+    });
+
+    it('should keep what was typed when the file cannot be read again, and say why', async () => {
+        let answer = found;
+        const { findByLabelText, getByLabelText, queryByLabelText, findByText, queryByText, reread } = page({
+            'GET /cfg': () => answer(),
+        });
+        const name = words.guided.fields.sv_hostname;
+        fireEvent.change(await findByLabelText(name), { target: { value: 'New' } });
+
+        answer = missing;
+        await reread();
+        expect(await findByText(words.refused.missing)).not.toBeNull();
+        expect(getByLabelText(name)).toHaveProperty('value', 'New');
+
+        answer = found;
+        await reread();
+        await waitFor(() => expect(queryByText(words.refused.missing)).toBeNull());
+        expect(getByLabelText(name)).toHaveProperty('value', 'New');
+
+        fireEvent.change(getByLabelText(name), { target: { value: 'Lab' } });
+        answer = missing;
+        await reread();
+        expect(await findByText(words.refused.missing)).not.toBeNull();
+        expect(queryByLabelText(name)).toBeNull();
+    });
+
+    it('should show the file as it is on disk now, unless something was typed over the one before', async () => {
+        let onDisk = DOCUMENT;
+        const { findByLabelText, getByLabelText, getByRole, findByText, queryByText, reread } = page({
+            'GET /cfg': () => Response.json(onDisk),
+        });
+        const name = words.guided.fields.sv_hostname;
+        const shown = () => (getByLabelText(name) as HTMLInputElement).value;
+        await findByLabelText(name);
+        const renamed = (to: string, base: string): CfgDocument => ({
+            ...DOCUMENT,
+            base: base.repeat(64),
+            text: TEXT.replace('"Lab"', `"${to}"`),
+            check: {
+                ...REVIEW,
+                outline: {
+                    ...REVIEW.outline,
+                    settings: REVIEW.outline.settings.map((setting) =>
+                        setting.name === 'sv_hostname' ? { ...setting, value: to } : setting,
+                    ),
+                },
+            },
+        });
+
+        onDisk = renamed('Moved', 'b');
+        await reread();
+        await waitFor(() => expect(shown()).toBe('Moved'));
+        expect(queryByText(words.moved)).toBeNull();
+
+        fireEvent.change(getByLabelText(name), { target: { value: 'New' } });
+        onDisk = renamed('Moved again', 'c');
+        await reread();
+        expect(await findByText(words.moved)).not.toBeNull();
+        expect(shown()).toBe('New');
+
+        fireEvent.click(getByRole('button', { name: words.readAgain }));
+        await waitFor(() => expect(shown()).toBe('Moved again'));
+        expect(queryByText(words.moved)).toBeNull();
+        expect(getByRole('button', { name: words.bar.save })).toHaveProperty('disabled', true);
+    });
+
+    it('should stay in the File view once saved, with what was typed while it was', async () => {
+        const once = TEXT.replace('"Lab"', '"Lab 2"');
+        const twice = `${once}# typed meanwhile\n`;
+        const answers: ((response: Response) => void)[] = [];
+        const { findByRole, getByRole, findByText, queryByText, sent } = page({
+            'PUT /cfg': () => new Promise<Response>((resolve) => answers.push(resolve)),
+        });
+        fireEvent.click(await findByRole('button', { name: words.views.file }));
+        const text = getByRole('textbox', { name: words.file.text('server.cfg') }) as HTMLTextAreaElement;
+
+        fireEvent.change(text, { target: { value: once } });
+        save();
+        await waitFor(() => expect(answers).toHaveLength(1));
+        fireEvent.change(text, { target: { value: twice } });
+        answers[0]?.(Response.json({ ...DOCUMENT, text: once, base: 'b'.repeat(64), versions: 3 }));
+
+        expect(await findByRole('button', { name: words.bar.versions(3) })).not.toBeNull();
+        expect(text.isConnected).toBe(true);
+        expect(text.value).toBe(twice);
+        expect(queryByText(words.moved)).toBeNull();
+        save();
+        await waitFor(() => expect(answers).toHaveLength(2));
+        expect(sent('PUT', '/cfg').map((call) => call.body)).toEqual([
+            { base: DOCUMENT.base, text: once },
+            { base: 'b'.repeat(64), text: twice },
+        ]);
+
+        answers[1]?.(Response.json({ ...DOCUMENT, text: twice, base: 'c'.repeat(64), versions: 4 }));
+        expect(await findByText(words.done.saved)).not.toBeNull();
+        expect(text.isConnected).toBe(true);
+    });
+
+    it('should not take the marks of what was typed meanwhile for those of a file numbered anew', async () => {
+        const without = TEXT.replace('sv_licenseKey <<secret-1>>', 'sv_licenseKey typed');
+        const answers: ((response: Response) => void)[] = [];
+        const { findByRole, getByRole, findByText, sent } = page({
+            'PUT /cfg': () => new Promise<Response>((resolve) => answers.push(resolve)),
+        });
+        fireEvent.click(await findByRole('button', { name: words.views.file }));
+        const text = getByRole('textbox', { name: words.file.text('server.cfg') }) as HTMLTextAreaElement;
+
+        fireEvent.change(text, { target: { value: without } });
+        save();
+        await waitFor(() => expect(answers).toHaveLength(1));
+        fireEvent.change(text, { target: { value: `${without}#` } });
+        answers[0]?.(Response.json({ ...DOCUMENT, base: 'b'.repeat(64) }));
+
+        expect(await findByText(words.moved)).not.toBeNull();
+        expect(text.value).toBe(`${without}#`);
+        save();
+        await waitFor(() => expect(answers).toHaveLength(2));
+        expect(sent('PUT', '/cfg')[1]?.body).toEqual({ base: DOCUMENT.base, text: `${without}#` });
     });
 
     it('should never write a value FXServer would cut, and say so by the field', async () => {

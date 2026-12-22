@@ -26,6 +26,7 @@ import { ImageTiles, useImageDrawn } from '../map/ImageTiles';
 import type { Pyramid } from '../map/tiles';
 import { useVisit } from '../players/words';
 import { useSchedule } from '../schedule/context';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLink, CategoryLoading, SettingRow, SettingsGroup } from './Row';
 
@@ -57,7 +58,7 @@ export function LiveMapSettings() {
                     {t.settings.map.loadFailed} {errorMessage(t, view.error)}
                 </Notice>
             )}
-            {view.isSuccess && (
+            {view.data !== undefined && (
                 <SettingsForm>
                     <MapForm view={view.data} />
                 </SettingsForm>
@@ -94,6 +95,17 @@ const boundsOf = (edges: Edges): MapBounds | null => {
         : null;
 };
 
+/** The settings as the form holds them. */
+const drafted = (settings: MapSettings) => ({
+    imagery: settings.imagery,
+    edges: edgesOf(settings.bounds),
+    hours: { newHours: String(settings.newHours), veteranHours: String(settings.veteranHours) },
+    everySeconds: settings.everySeconds,
+});
+
+/** The edges as the API takes them: none while no field is filled in. */
+const placedBy = (edges: Edges) => (EDGES.some((edge) => edges[edge].trim() !== '') ? boundsOf(edges) : null);
+
 function MapForm({ view }: { view: MapView }) {
     const { t } = useI18n();
     const words = t.settings.map;
@@ -101,18 +113,12 @@ function MapForm({ view }: { view: MapView }) {
     const client = useQueryClient();
     const canManage = allows(me, Permission.SettingsManage);
     const stored = view.settings;
-    const [imagery, setImagery] = useState(stored.imagery);
-    const [edges, setEdges] = useState<Edges>(edgesOf(stored.bounds));
-    const [hours, setHours] = useState({
-        newHours: String(stored.newHours),
-        veteranHours: String(stored.veteranHours),
-    });
-    const [every, setEvery] = useState(stored.everySeconds);
+    const { draft, setDraft, discard, kept } = useDraft(drafted(stored));
+    const { imagery, edges, hours, everySeconds } = draft;
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
-    const typedEdges = EDGES.some((edge) => edges[edge].trim() !== '');
-    const bounds = typedEdges ? boundsOf(edges) : null;
-    const edgesWrong = typedEdges && bounds === null;
+    const bounds = placedBy(edges);
+    const edgesWrong = bounds === null && EDGES.some((edge) => edges[edge].trim() !== '');
     const newHours = Number(hours.newHours);
     const veteranHours = Number(hours.veteranHours);
     const tiersWrong =
@@ -126,36 +132,37 @@ function MapForm({ view }: { view: MapView }) {
         ...(newHours !== stored.newHours || veteranHours !== stored.veteranHours
             ? (['mapTiers'] as const)
             : []),
-        ...(every !== stored.everySeconds ? (['mapCadence'] as const) : []),
+        ...(everySeconds !== stored.everySeconds ? (['mapCadence'] as const) : []),
     ];
     const save = useMutation({
-        mutationFn: () => saveMapSettings({ imagery, bounds, newHours, veteranHours, everySeconds: every }),
+        mutationFn: (sent: ReturnType<typeof drafted>) =>
+            saveMapSettings({
+                imagery: sent.imagery,
+                bounds: placedBy(sent.edges),
+                newHours: Number(sent.hours.newHours),
+                veteranHours: Number(sent.hours.veteranHours),
+                everySeconds: sent.everySeconds,
+            }),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(mapQuery.queryKey, { ...view, settings: saved });
-            setEdges(edgesOf(saved.bounds));
+            kept(sent, drafted(saved));
             setTried(false);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
     });
-    const reset = (settings: MapSettings) => {
-        setImagery(settings.imagery);
-        setEdges(edgesOf(settings.bounds));
-        setHours({ newHours: String(settings.newHours), veteranHours: String(settings.veteranHours) });
-        setEvery(settings.everySeconds);
-    };
     useSection({
         changed: canManage ? changed : [],
         pending: save.isPending,
         save: () => {
             setTried(true);
             if (!edgesWrong && !tiersWrong) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            reset(stored);
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -174,7 +181,7 @@ function MapForm({ view }: { view: MapView }) {
                                 choices={IMAGERIES}
                                 value={imagery}
                                 words={words.imagery}
-                                onChange={setImagery}
+                                onChange={(next) => setDraft({ imagery: next })}
                             />
                         )}
                     </SettingRow>
@@ -192,7 +199,7 @@ function MapForm({ view }: { view: MapView }) {
                                 edges={edges}
                                 placed={bounds !== null}
                                 wrong={tried && edgesWrong}
-                                onEdges={setEdges}
+                                onEdges={(next) => setDraft({ edges: next })}
                             />
                         )}
                     </SettingRow>
@@ -218,7 +225,9 @@ function MapForm({ view }: { view: MapView }) {
                                                     aria-invalid={(tried && tiersWrong) || undefined}
                                                     value={hours[key]}
                                                     onChange={(event) =>
-                                                        setHours({ ...hours, [key]: event.target.value })
+                                                        setDraft({
+                                                            hours: { ...hours, [key]: event.target.value },
+                                                        })
                                                     }
                                                 />
                                                 <span className="font-normal text-ink-3">{words.hours}</span>
@@ -235,11 +244,11 @@ function MapForm({ view }: { view: MapView }) {
                             <Segmented
                                 label={t.settings.items.mapCadence.label}
                                 choices={CADENCES.map(String)}
-                                value={String(every)}
+                                value={String(everySeconds)}
                                 words={Object.fromEntries(
                                     CADENCES.map((value) => [String(value), words.seconds(value)]),
                                 )}
-                                onChange={(value) => setEvery(Number(value))}
+                                onChange={(value) => setDraft({ everySeconds: Number(value) })}
                             />
                         )}
                     </SettingRow>

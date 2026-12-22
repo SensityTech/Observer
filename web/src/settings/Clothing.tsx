@@ -27,6 +27,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLink, CategoryLoading, SettingRow, SettingsGroup } from './Row';
 
@@ -66,7 +67,7 @@ export function ClothingSettings() {
                     {t.settings.clothing.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <ClothingForm stored={settings.data} />
                 </SettingsForm>
@@ -81,15 +82,15 @@ function ClothingForm({ stored }: { stored: Settings }) {
     const me = useMe();
     const client = useQueryClient();
     const canManage = allows(me, Permission.ClothingManage);
-    const [draft, setDraft] = useState<Settings>(stored);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const [swept, setSwept] = useState<PruneReport | null>(null);
     const save = useMutation({
-        mutationFn: () => saveClothingSettings(draft),
+        mutationFn: (sent: Settings) => saveClothingSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(clothingSettingsQuery.queryKey, saved);
-            setDraft(saved);
+            kept(sent, saved);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
@@ -115,9 +116,9 @@ function ClothingForm({ stored }: { stored: Settings }) {
     useSection({
         changed: canManage ? changed : [],
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => save.mutate(draft),
         discard: () => {
-            setDraft(stored);
+            discard();
             setOutcome({ tone: 'success', message: words.discarded });
         },
     });

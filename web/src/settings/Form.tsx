@@ -47,7 +47,8 @@ const SectionsContext = createContext<Sections | null>(null);
 
 /**
  * A category's settings: one form whose sections each check and save their own, through one save
- * bar that counts every change of the category and says when they apply.
+ * bar that counts every change of the category and says when they apply. Shown for as long as there
+ * are settings to show, not only while their last read worked: what is typed goes with the form.
  */
 export function SettingsForm({ children }: { children: ReactNode }) {
     const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(() => new Map());

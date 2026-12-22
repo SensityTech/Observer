@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 
+import type { LogsSettings as Settings } from '../api/generated/LogsSettings';
 import type { LogsSettingsView } from '../api/generated/LogsSettingsView';
 import { Permission } from '../api/generated/Permission';
 import { logChannelsQuery, logsSettingsQuery, RETENTIONS, saveLogsSettings } from '../api/logs';
@@ -12,6 +13,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { LogAlertRules } from './LogAlertRules';
 import { LogChannels } from './LogChannels';
@@ -43,7 +45,7 @@ export function LogsSettings() {
                     {t.settings.logs.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <LogsForm view={settings.data} />
                 </SettingsForm>
@@ -70,24 +72,18 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
         enabled: allows(me, Permission.LogsView),
         refetchInterval: false,
     });
-    const [days, setDays] = useState(stored.retentionDays);
-    const [hidden, setHidden] = useState(stored.privateChannels);
-    const [channels, setChannels] = useState(stored.channels);
-    const [alerts, setAlerts] = useState(stored.alerts);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
+    const { retentionDays: days, privateChannels: hidden, channels, alerts } = draft;
     const [typed, setTyped] = useState('');
     const [refused, setRefused] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const save = useMutation({
-        mutationFn: () =>
-            saveLogsSettings({ retentionDays: days, privateChannels: hidden, channels, alerts }),
+        mutationFn: (sent: Settings) => saveLogsSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(logsSettingsQuery.queryKey, { ...view, settings: saved });
             void client.invalidateQueries({ queryKey: logChannelsQuery.queryKey });
-            setDays(saved.retentionDays);
-            setHidden(saved.privateChannels);
-            setChannels(saved.channels);
-            setAlerts(saved.alerts);
+            kept(sent, saved);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
@@ -106,12 +102,9 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
               ]
             : [],
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => save.mutate(draft),
         discard: () => {
-            setDays(stored.retentionDays);
-            setHidden(stored.privateChannels);
-            setChannels(stored.channels);
-            setAlerts(stored.alerts);
+            discard();
             setTyped('');
             setRefused(false);
             setOutcome({ tone: 'success', message: words.discarded });
@@ -130,7 +123,7 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
         setRefused(false);
         setTyped('');
         if (!hidden.includes(name)) {
-            setHidden([...hidden, name].toSorted());
+            setDraft({ privateChannels: [...hidden, name].toSorted() });
         }
     };
     const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -158,7 +151,7 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
                                 RETENTIONS.map((value) => [String(value), words.days(value)]),
                             )}
                             value={String(days)}
-                            onChange={(value) => setDays(Number(value))}
+                            onChange={(value) => setDraft({ retentionDays: Number(value) })}
                         />
                     )}
                 </SettingRow>
@@ -180,7 +173,11 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
                                                 className="inline-flex size-5 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink max-md:size-8"
                                                 aria-label={words.remove(name)}
                                                 onClick={() =>
-                                                    setHidden(hidden.filter((kept) => kept !== name))
+                                                    setDraft({
+                                                        privateChannels: hidden.filter(
+                                                            (other) => other !== name,
+                                                        ),
+                                                    })
                                                 }
                                             >
                                                 <X size={12} strokeWidth={2} aria-hidden="true" />
@@ -240,7 +237,7 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
                             roles={view.roles}
                             known={(known.data?.channels ?? []).map((channel) => channel.name)}
                             defaultDays={days}
-                            onChange={setChannels}
+                            onChange={(next) => setDraft({ channels: next })}
                         />
                     )}
                 </SettingRow>
@@ -250,7 +247,7 @@ function LogsForm({ view }: { view: LogsSettingsView }) {
                             ids={ids}
                             rules={alerts}
                             known={(known.data?.channels ?? []).map((channel) => channel.name)}
-                            onChange={setAlerts}
+                            onChange={(next) => setDraft({ alerts: next })}
                         />
                     )}
                 </SettingRow>

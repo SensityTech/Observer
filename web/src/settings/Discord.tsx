@@ -20,6 +20,7 @@ import { stringParam } from '../i18n/params';
 import { fold } from '../lib/fold';
 import { Confirm } from '../users/UserDialogs';
 import { CredentialSecret, CredentialText } from './Credentials';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, GroupNotice, SettingRow, SettingsGroup } from './Row';
 import type { SettingId } from './catalog';
@@ -35,14 +36,14 @@ export function DiscordSettings() {
     const { t } = useI18n();
     const settings = useQuery(discordSettingsQuery);
     const on = settings.data !== null && settings.data !== undefined;
-    // Above the form, which starts afresh from each version saved.
+    // Above the form, which starts afresh once it is turned on or off.
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     return (
         <>
             <CategoryHead
                 category="discord"
                 aside={
-                    settings.isSuccess ? (
+                    settings.data !== undefined ? (
                         <Chip tone={on ? 'success' : 'neutral'}>
                             {on ? t.settings.discord.on : t.settings.discord.off}
                         </Chip>
@@ -55,15 +56,11 @@ export function DiscordSettings() {
                     {t.settings.discord.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <>
                     {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
                     <SettingsForm>
-                        <DiscordForm
-                            key={settings.data?.version ?? 0}
-                            stored={settings.data}
-                            onOutcome={setOutcome}
-                        />
+                        <DiscordForm key={on ? 'on' : 'off'} stored={settings.data} onOutcome={setOutcome} />
                     </SettingsForm>
                     {settings.data !== null && <Staff stored={settings.data} />}
                     {settings.data !== null && <TurnOff />}
@@ -72,6 +69,17 @@ export function DiscordSettings() {
         </>
     );
 }
+
+type Draft = Record<'clientId' | 'guildId' | 'address', string> & Record<'secret' | 'token', string | null>;
+
+/** The application as the form holds it. A secret left `null` stays as stored; a string replaces it. */
+const drafted = (stored: Stored | null): Draft => ({
+    clientId: stored?.clientId ?? '',
+    guildId: stored?.guildId ?? '',
+    address: stored?.panelAddress ?? window.location.origin,
+    secret: stored === null ? '' : null,
+    token: stored === null ? '' : null,
+});
 
 function DiscordForm({
     stored,
@@ -83,30 +91,27 @@ function DiscordForm({
     const { t, format } = useI18n();
     const words = t.settings.discord;
     const client = useQueryClient();
-    const [clientId, setClientId] = useState(stored?.clientId ?? '');
-    const [guildId, setGuildId] = useState(stored?.guildId ?? '');
-    const [address, setAddress] = useState(stored?.panelAddress ?? window.location.origin);
-    // `null` keeps the stored secret; a string replaces it.
-    const [secret, setSecret] = useState<string | null>(stored === null ? '' : null);
-    const [token, setToken] = useState<string | null>(stored === null ? '' : null);
+    const { draft, setDraft, discard, kept } = useDraft(drafted(stored));
+    const { clientId, guildId, address, secret, token } = draft;
     const [wrong, setWrong] = useState<{ field: Field; message: string } | null>(null);
 
     const save = useMutation({
-        mutationFn: () =>
+        mutationFn: (sent: Draft) =>
             saveDiscordSettings({
-                clientId: clientId.trim(),
-                guildId: guildId.trim(),
-                panelAddress: address.trim(),
-                ...(secret === null ? {} : { clientSecret: secret.trim() }),
-                ...(token === null ? {} : { botToken: token.trim() }),
+                clientId: sent.clientId.trim(),
+                guildId: sent.guildId.trim(),
+                panelAddress: sent.address.trim(),
+                ...(sent.secret === null ? {} : { clientSecret: sent.secret.trim() }),
+                ...(sent.token === null ? {} : { botToken: sent.token.trim() }),
                 ...(stored === null ? {} : { version: stored.version }),
             }),
         onMutate: () => {
             setOutcome(null);
             setWrong(null);
         },
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(discordSettingsQuery.queryKey, saved);
+            kept(sent, drafted(saved));
             void client.invalidateQueries({ queryKey: discordRolesQuery.queryKey });
             setOutcome({ tone: 'success', message: stored === null ? words.turnedOn : words.saved });
         },
@@ -132,13 +137,9 @@ function DiscordForm({
     useSection({
         changed,
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => save.mutate(draft),
         discard: () => {
-            setClientId(stored?.clientId ?? '');
-            setGuildId(stored?.guildId ?? '');
-            setAddress(stored?.panelAddress ?? window.location.origin);
-            setSecret(stored === null ? '' : null);
-            setToken(stored === null ? '' : null);
+            discard();
             setWrong(null);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -188,7 +189,7 @@ function DiscordForm({
                             id={ids.control}
                             about={ids.about}
                             value={clientId}
-                            onChange={setClientId}
+                            onChange={(typed) => setDraft({ clientId: typed })}
                             error={errorOf('clientId')}
                             mono
                         />
@@ -201,7 +202,7 @@ function DiscordForm({
                             about={ids.about}
                             name={words.secretNames.clientSecret}
                             value={secret}
-                            onChange={setSecret}
+                            onChange={(typed) => setDraft({ secret: typed })}
                             error={errorOf('clientSecret')}
                         />
                     )}
@@ -213,7 +214,7 @@ function DiscordForm({
                             about={ids.about}
                             name={words.secretNames.botToken}
                             value={token}
-                            onChange={setToken}
+                            onChange={(typed) => setDraft({ token: typed })}
                             error={errorOf('botToken')}
                         />
                     )}
@@ -224,7 +225,7 @@ function DiscordForm({
                             id={ids.control}
                             about={ids.about}
                             value={guildId}
-                            onChange={setGuildId}
+                            onChange={(typed) => setDraft({ guildId: typed })}
                             error={errorOf('guildId')}
                             mono
                         />
@@ -236,7 +237,7 @@ function DiscordForm({
                             id={ids.control}
                             about={ids.about}
                             value={address}
-                            onChange={setAddress}
+                            onChange={(typed) => setDraft({ address: typed })}
                             error={errorOf('panelAddress')}
                             mono
                         />

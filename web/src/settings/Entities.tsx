@@ -8,6 +8,7 @@ import { allows, useMe } from '../auth/me';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { useDraft } from './draft';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLink, CategoryLoading, Segmented, SettingRow, SettingsGroup } from './Row';
 
@@ -34,7 +35,7 @@ export function EntitiesSettings() {
                     {t.settings.entities.loadFailed} {errorMessage(t, settings.error)}
                 </Notice>
             )}
-            {settings.isSuccess && (
+            {settings.data !== undefined && (
                 <SettingsForm>
                     <EntitiesForm stored={settings.data} />
                 </SettingsForm>
@@ -49,25 +50,25 @@ function EntitiesForm({ stored }: { stored: Settings }) {
     const me = useMe();
     const client = useQueryClient();
     const canManage = allows(me, Permission.SettingsManage);
-    const [every, setEvery] = useState(stored.everySeconds);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const save = useMutation({
-        mutationFn: () => saveEntitiesSettings({ everySeconds: every }),
+        mutationFn: (sent: Settings) => saveEntitiesSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(entitiesSettingsQuery.queryKey, saved);
-            setEvery(saved.everySeconds);
+            kept(sent, saved);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
     });
-    const changed = every !== stored.everySeconds;
+    const changed = draft.everySeconds !== stored.everySeconds;
     useSection({
         changed: canManage && changed ? ['entitiesCadence'] : [],
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => save.mutate(draft),
         discard: () => {
-            setEvery(stored.everySeconds);
+            discard();
             setOutcome({ tone: 'success', message: words.discarded });
         },
     });
@@ -86,8 +87,8 @@ function EntitiesForm({ stored }: { stored: Settings }) {
                             words={Object.fromEntries(
                                 CADENCES.map((value) => [String(value), words.seconds(value)]),
                             )}
-                            value={String(every)}
-                            onChange={(value) => setEvery(Number(value))}
+                            value={String(draft.everySeconds)}
+                            onChange={(value) => setDraft({ everySeconds: Number(value) })}
                         />
                     )}
                 </SettingRow>

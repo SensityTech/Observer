@@ -1,13 +1,14 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fileSettingsQuery } from '../api/files';
 import type { FileAccesses } from '../api/generated/FileAccesses';
 import type { FileSettings } from '../api/generated/FileSettings';
 import type { ServiceAccess } from '../api/generated/ServiceAccess';
 import type { SftpListen } from '../api/generated/SftpListen';
 import { en } from '../i18n/english';
 import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
-import { openSettings } from './fixtures';
+import { openSettings, settle } from './fixtures';
 
 const words = en.files;
 
@@ -103,6 +104,23 @@ describe('File access', () => {
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
+    });
+
+    it('should keep a limit typed when another one changes meanwhile, and save it on Ctrl S', async () => {
+        const saved: unknown[] = [];
+        serve(true, saved);
+        const { client } = await openSettings('/settings/files');
+        const pending = await screen.findByLabelText(words.limits.pending);
+
+        fireEvent.change(pending, { target: { value: '32' } });
+        client.setQueryData(fileSettingsQuery.queryKey, { ...SETTINGS, maxPendingPerNetwork: 4, version: 2 });
+        await settle();
+        expect(pending).toHaveProperty('value', '32');
+        expect(screen.getByLabelText(words.limits.perNetwork)).toHaveProperty('value', '4');
+        fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+
+        expect(await screen.findByText(words.limits.saved)).not.toBeNull();
+        expect(saved).toEqual([{ ...SETTINGS, maxPending: 32, maxPendingPerNetwork: 4, version: 2 }]);
     });
 
     it("should still revoke a pipeline's key while SFTP is off, and offer nothing else", async () => {

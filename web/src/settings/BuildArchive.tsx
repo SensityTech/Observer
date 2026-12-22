@@ -15,6 +15,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
+import { settled } from './draft';
 import { useSection } from './Form';
 import { SettingRow, SettingsGroup } from './Row';
 import '../i18n/en/buildArchive';
@@ -74,15 +75,16 @@ function ArchiveForm({ status }: { status: ArchiveStatus }) {
         setDraft(status.settings);
     }
     const save = useMutation({
-        mutationFn: () => saveArchiveSettings({ settings: draft, version: shown.version }),
+        mutationFn: (sent: ArchiveSettings) =>
+            saveArchiveSettings({ settings: sent, version: shown.version }),
         onMutate: () => {
             setOutcome(null);
             setIssues([]);
         },
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             queryClient.setQueryData(buildArchiveQuery.queryKey, saved);
             setShown({ settings: saved.settings, version: saved.version });
-            setDraft(saved.settings);
+            setDraft((current) => settled(current, sent, saved.settings));
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => {
@@ -110,7 +112,7 @@ function ArchiveForm({ status }: { status: ArchiveStatus }) {
                 setIssues(local);
                 return;
             }
-            save.mutate();
+            save.mutate(draft);
         },
         discard: () => {
             setShown({ settings: status.settings, version: status.version });

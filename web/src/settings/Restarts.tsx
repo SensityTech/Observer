@@ -25,6 +25,7 @@ import { cn } from '../lib/cn';
 import { useSchedule } from '../schedule/context';
 import { EVERY_HOURS, fillTimes, minuteOf, sortTimes } from '../schedule/times';
 import type { SettingId } from './catalog';
+import { settled } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, Segmented, SettingRow, SettingsGroup } from './Row';
 
@@ -174,9 +175,10 @@ function ScheduleForm({ schedule }: { schedule: ScheduleStatus }) {
     }
 
     const save = useMutation({
-        mutationFn: () => saveSchedule({ settings: draft, version: shown.version }),
-        onSuccess: (status) => {
-            startFrom(status);
+        mutationFn: (sent: ScheduleSettings) => saveSchedule({ settings: sent, version: shown.version }),
+        onSuccess: (status, sent) => {
+            setShown({ settings: status.settings, version: status.version });
+            setDraft((current) => settled(current, sent, status.settings));
             setIssues([]);
             setOutcome({ tone: 'success', message: t.schedule.saved });
         },
@@ -202,7 +204,7 @@ function ScheduleForm({ schedule }: { schedule: ScheduleStatus }) {
                 showFirstIssue.current = true;
                 setIssues(local);
             } else {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {

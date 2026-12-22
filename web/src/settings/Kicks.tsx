@@ -10,6 +10,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { fill } from '../lib/fill';
+import { useDraft } from './draft';
 import { useSection } from './Form';
 import { MessageEditor } from './MessageEditor';
 import { SettingRow, SettingsGroup } from './Row';
@@ -32,7 +33,7 @@ export function KickSettings() {
             </section>
         );
     }
-    if (settings.isError) {
+    if (settings.data === undefined) {
         return (
             <Notice tone="danger">
                 {t.settings.bans.loadFailed} {errorMessage(t, settings.error)}
@@ -48,7 +49,8 @@ function KickForm({ stored }: { stored: Settings }) {
     const me = useMe();
     const client = useQueryClient();
     const canManage = allows(me, Permission.SettingsManage);
-    const [message, setMessage] = useState(stored.message);
+    const { draft, setDraft, discard, kept } = useDraft(stored);
+    const { message } = draft;
     const [tried, setTried] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const problem =
@@ -59,11 +61,11 @@ function KickForm({ stored }: { stored: Settings }) {
               : null;
     const changed = message === stored.message ? [] : (['kickMessage'] as const);
     const save = useMutation({
-        mutationFn: () => saveKickSettings({ message }),
+        mutationFn: (sent: Settings) => saveKickSettings(sent),
         onMutate: () => setOutcome(null),
-        onSuccess: (saved) => {
+        onSuccess: (saved, sent) => {
             client.setQueryData(kickSettingsQuery.queryKey, saved);
-            setMessage(saved.message);
+            kept(sent, saved);
             setTried(false);
             setOutcome({ tone: 'success', message: words.kickSaved });
         },
@@ -75,11 +77,11 @@ function KickForm({ stored }: { stored: Settings }) {
         save: () => {
             setTried(true);
             if (problem === null) {
-                save.mutate();
+                save.mutate(draft);
             }
         },
         discard: () => {
-            setMessage(stored.message);
+            discard();
             setTried(false);
             setOutcome({ tone: 'success', message: words.discarded });
         },
@@ -94,7 +96,7 @@ function KickForm({ stored }: { stored: Settings }) {
                         <MessageEditor
                             ids={ids}
                             value={message}
-                            onChange={setMessage}
+                            onChange={(typed) => setDraft({ message: typed })}
                             placeholders={PLACEHOLDERS}
                             insertLabel={words.insert}
                             problem={tried ? problem : null}

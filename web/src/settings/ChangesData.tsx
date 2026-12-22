@@ -16,6 +16,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
 import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
+import { useDraft } from './draft';
 import { useSection } from './Form';
 import { GroupNotice, SettingRow, SettingsGroup, type RowIds } from './Row';
 
@@ -106,7 +107,7 @@ const fromDraft = (draft: Draft, saved: ChangesSettings): ChangesSettings | Numb
 export function ChangesData() {
     const { t } = useI18n();
     const settings = useQuery(changesSettingsQuery);
-    if (settings.isError) {
+    if (settings.isLoadingError) {
         return <Notice tone="danger">{t.changes.settings.loadFailed}</Notice>;
     }
     if (settings.data === undefined) {
@@ -125,22 +126,23 @@ function ChangesForm({ view }: { view: ChangesSettingsView }) {
     const { t, format } = useI18n();
     const words = t.changes.settings;
     const queryClient = useQueryClient();
-    const [draft, setDraft] = useState(() => toDraft(view.settings));
+    const saved = toDraft(view.settings);
+    const { draft, setDraft, discard, kept } = useDraft(saved);
     // What is wrong with each field, by its name in the settings.
     const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
     const [outcome, setOutcome] = useState<{ tone: 'success' | 'danger'; message: string } | null>(null);
-    const saved = toDraft(view.settings);
     const changed = (Object.keys(draft) as (keyof Draft)[]).filter((key) => draft[key] !== saved[key]);
 
     const save = useMutation({
-        mutationFn: saveChangesSettings,
+        mutationFn: ({ settings }: { settings: ChangesSettings; sent: Draft }) =>
+            saveChangesSettings(settings),
         onMutate: () => {
             setOutcome(null);
             setProblems({});
         },
-        onSuccess: (next) => {
+        onSuccess: (next, { sent }) => {
             queryClient.setQueryData(changesSettingsQuery.queryKey, next);
-            setDraft(toDraft(next.settings));
+            kept(sent, toDraft(next.settings));
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => {
@@ -173,10 +175,10 @@ function ChangesForm({ view }: { view: ChangesSettingsView }) {
                 setProblems(Object.fromEntries(settings.map((field) => [field, words.outOfRange])));
                 return;
             }
-            save.mutate(settings);
+            save.mutate({ settings, sent: draft });
         },
         discard: () => {
-            setDraft(saved);
+            discard();
             setProblems({});
             setOutcome(null);
         },

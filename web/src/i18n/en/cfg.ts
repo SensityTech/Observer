@@ -20,6 +20,7 @@ export const cfg = {
     },
     conflict:
         'The file changed on disk since it was read here, so nothing was saved. Copy what you need from the File view, then read the file again.',
+    moved: 'The file changed on disk while you were editing it, so a save would be refused. Copy what you need from the File view, then read the file again.',
     readAgain: 'Read the file again',
     failed: (reason: string) => `Nothing was saved. ${reason}`,
     openSetup: 'Open the server setup',

@@ -16,6 +16,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
+import { settled } from './draft';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, Segmented, SettingRow, SettingsGroup } from './Row';
 
@@ -130,16 +131,18 @@ function ArchetypeSettings({ view }: { view: ToolView }) {
     }
 
     const save = useMutation({
-        mutationFn: (settings: Settings) => saveArchetypeSettings({ settings, version: shown.version }),
+        mutationFn: ({ settings }: { settings: Settings; sent: Draft }) =>
+            saveArchetypeSettings({ settings, version: shown.version }),
         onMutate: () => {
             setOutcome(null);
             setProblem(null);
         },
-        onSuccess: (next) => {
+        onSuccess: (next, { sent }) => {
             queryClient.setQueryData(toolsQuery.queryKey, next);
             const saved = next.tools.find((tool) => tool.tool === view.tool);
             if (saved !== undefined) {
-                startFrom({ settings: saved.settings, version: saved.version });
+                setShown({ settings: saved.settings, version: saved.version });
+                setDraft((current) => settled(current, sent, toDraft(saved.settings)));
             }
             setOutcome({ tone: 'success', message: words.saved });
         },
@@ -169,10 +172,13 @@ function ArchetypeSettings({ view }: { view: ToolView }) {
                 return;
             }
             save.mutate({
-                atStart: draft.atStart,
-                differences: draft.differences,
-                escrowed: draft.escrowed,
-                excluded,
+                settings: {
+                    atStart: draft.atStart,
+                    differences: draft.differences,
+                    escrowed: draft.escrowed,
+                    excluded,
+                },
+                sent: draft,
             });
         },
         discard: () => {
