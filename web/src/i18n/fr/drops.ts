@@ -337,9 +337,9 @@ export const drops = section('drops', {
         signatureId: (id) => `Signature ${id}`,
         player: 'Joueur',
         playerHint:
-            'Joueur\u00a0: le début d’un nom ou du nom d’un libellé, l’ID complet d’un libellé, ou une licence.',
+            'Joueur\u00a0: un morceau d’un nom, même ancien, ou du nom d’un libellé, l’ID complet d’un libellé, ou une licence.',
         playerHintIdentifiers:
-            'Joueur\u00a0: le début d’un nom ou du nom d’un libellé, l’ID complet d’un libellé, une licence, ou un identifiant avec son préfixe, comme discord:. Jamais une adresse. Un joueur tapé remplace un profil gardé.',
+            'Joueur\u00a0: un morceau d’un nom, même ancien, ou du nom d’un libellé, l’ID complet d’un libellé, une licence, ou un identifiant avec son préfixe, comme discord:. Jamais une adresse. Un joueur tapé remplace un profil gardé.',
         run: 'Passage',
         runInvalid: 'Un passage est un nombre, tel que le journal le montre.',
         apply: 'Appliquer',

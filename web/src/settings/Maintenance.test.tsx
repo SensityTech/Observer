@@ -34,8 +34,8 @@ const TESTER: MaintenancePass = {
     addedAt: '2026-11-10T08:00:00Z',
 };
 const LIST: MaintenancePasses = { passes: [LENA, TESTER], zone: 'Europe/Paris' };
-const NYX = { id: 14, name: 'Nyx', license: `license:${'e'.repeat(40)}`, online: false };
-const NYA = { id: 15, name: 'Nya', license: `license:${'f'.repeat(40)}`, online: true };
+const NYX = { id: 14, name: 'Nyx', former: null, license: `license:${'e'.repeat(40)}`, online: false };
+const NYA = { id: 15, name: 'Nya', former: 'Nyxie', license: `license:${'f'.repeat(40)}`, online: true };
 
 const me = (permissions: string): Me => ({
     id: 2,
@@ -210,7 +210,10 @@ describe('Maintenance settings', () => {
             .filter((url) => url.pathname === PLAYERS)
             .map((url) => url.search);
         expect(asked).toEqual(['?search=Ny&sort=lastSeen']);
-        expect(options).toEqual([`Nyaffffffff…${words.passes.online}`, 'Nyxeeeeeeee…']);
+        expect(options).toEqual([
+            `Nya${en.players.formerly('Nyxie')}ffffffff…${words.passes.online}`,
+            'Nyxeeeeeeee…',
+        ]);
         expect(picked).not.toBeNull();
         expect(sent(fetch, 'POST')).toEqual([
             { path: `${PATH}/passes`, body: JSON.stringify({ license: NYA.license, note: null }) },

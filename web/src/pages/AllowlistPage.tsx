@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, Check, ChevronDown, Inbox, Plus, Search, UserCheck } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Inbox, Plus, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAdmission } from '../admission/context';
@@ -16,8 +16,8 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
 import { CopyValue } from '../components/CopyValue';
-import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { SearchForm } from '../components/SearchForm';
 import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
 import { formatClock, zoneDate } from '../i18n/format';
@@ -42,7 +42,6 @@ export function AllowlistPage() {
     const me = useMe();
     const client = useQueryClient();
     const status = useAdmission()?.allowlist ?? null;
-    const [draft, setDraft] = useState('');
     const [search, setSearch] = useState('');
     const [adding, setAdding] = useState(false);
     const [denyingAll, setDenyingAll] = useState(false);
@@ -141,51 +140,13 @@ export function AllowlistPage() {
                 </Notice>
             )}
             {done !== null && <Notice tone={done.tone}>{done.message}</Notice>}
-            <form
-                className="flex flex-wrap items-start gap-3"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    setSearch(draft.trim());
-                }}
-            >
-                <TextField
-                    label={words.search}
-                    hint={words.searchHint}
-                    error={refused ?? undefined}
-                    type="search"
-                    value={draft}
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    className="min-w-0 flex-1 basis-72"
-                    inputClassName="pl-8.5"
-                    after={
-                        <Search
-                            size={16}
-                            strokeWidth={1.5}
-                            className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
-                            aria-hidden="true"
-                        />
-                    }
-                    onChange={(event) => setDraft(event.target.value)}
-                />
-                <div className="flex gap-2 pt-6.5 max-md:w-full max-md:pt-0 max-md:[&>button]:flex-1">
-                    <Button type="submit" icon={Search}>
-                        {words.submit}
-                    </Button>
-                    {search !== '' && (
-                        <Button
-                            tone="ghost"
-                            onClick={() => {
-                                setDraft('');
-                                setSearch('');
-                            }}
-                        >
-                            {words.clear}
-                        </Button>
-                    )}
-                </div>
-            </form>
+            <SearchForm
+                words={words}
+                hint={words.searchHint}
+                refused={refused}
+                search={search}
+                onSearch={setSearch}
+            />
 
             <Card
                 id="allowlist-requests"

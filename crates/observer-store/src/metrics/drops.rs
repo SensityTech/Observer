@@ -3,7 +3,6 @@
 //! Hours and quarters are Unix seconds; session and run times are Unix milliseconds.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fmt::Write as _;
 
 use observer_domain::drops::{DropCategory, DropKind};
 use rusqlite::types::Type;
@@ -1061,8 +1060,12 @@ pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogR
         values.push(run.into());
     }
     if let Some(players) = &filter.players {
-        let _ = write!(sql, " AND s.player IN ({})", placeholders(players.len()));
-        values.extend(players.iter().map(|player| player.to_vec().into()));
+        // One parameter for all: a search may match more players than a statement takes parameters.
+        sql.push_str(" AND s.player IN (SELECT unhex(value) FROM json_each(?))");
+        let hex = players
+            .iter()
+            .map(|player| format!("{:032x}", u128::from_be_bytes(*player)));
+        values.push(serde_json::Value::from_iter(hex).to_string().into());
     }
     if let Some((ended_ms, id)) = filter.before {
         sql.push_str(" AND (s.ended_ms, s.id) < (?, ?)");

@@ -1125,7 +1125,7 @@ export const settings = section('settings', {
             suggestions: 'Joueurs connus d’Observer',
             online: 'en ligne',
             noMatch:
-                'Aucun joueur connu d’Observer ne commence ainsi. Collez la licence de quelqu’un qu’il n’a pas vu.',
+                'Aucun joueur connu d’Observer ne porte ce nom. Collez la licence de quelqu’un qu’il n’a pas vu.',
             picked: (name, licence) => `${name} · ${licence}`,
             note: 'Nom ou note',
             noteHint:

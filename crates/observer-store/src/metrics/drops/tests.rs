@@ -366,6 +366,17 @@ fn the_log_pages_newest_first_and_narrows_to_its_filters() {
         10,
     )
     .unwrap();
+    // More than SQLite takes parameters, as a search for a common letter matches.
+    let many = (0..40_000_u128).map(u128::to_be_bytes).chain([ADA]).collect();
+    let among_many = log(
+        &conn,
+        &LogFilter {
+            players: Some(many),
+            ..filter.clone()
+        },
+        10,
+    )
+    .unwrap();
     let nobody = log(
         &conn,
         &LogFilter {
@@ -380,6 +391,7 @@ fn the_log_pages_newest_first_and_narrows_to_its_filters() {
     assert_eq!(rest.iter().map(|row| row.id).collect::<Vec<_>>(), [1]);
     assert_eq!(crashes.len(), 2);
     assert_eq!(ada.iter().map(|row| row.id).collect::<Vec<_>>(), [3]);
+    assert_eq!(among_many, ada);
     assert_eq!(nobody, []);
     assert_eq!(first[1].resource.as_deref(), Some("afk"));
 }

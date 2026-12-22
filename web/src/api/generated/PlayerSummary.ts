@@ -4,7 +4,11 @@ import type { PlayerLabel } from "./PlayerLabel";
 /**
  * A player in the players list.
  */
-export type PlayerSummary = { id: number, name: string, license: string, 
+export type PlayerSummary = { id: number, name: string, 
+/**
+ * The former name a search found them by, when their name now does not match it.
+ */
+former: string | null, license: string, 
 /**
  * Time connected that Observer saw, in milliseconds.
  */

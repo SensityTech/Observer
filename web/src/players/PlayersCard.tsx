@@ -1,17 +1,15 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { ArrowDown, ChevronDown, ChevronsUpDown, Contact, Search } from 'lucide-react';
+import { ArrowDown, ChevronDown, ChevronsUpDown, Contact } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
-import { Permission } from '../api/generated/Permission';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayerSummary } from '../api/generated/PlayerSummary';
 import { playersQuery, sessionsOf, shortLicence, totalOf } from '../api/players';
-import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
-import { TextField, inputClass } from '../components/Field';
+import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
@@ -25,97 +23,54 @@ const SORTS: PlayerSort[] = ['playTime', 'recent', 'sessions', 'firstSeen', 'las
 /** Refusals of what was typed, said under the search field rather than in place of the list. */
 const SEARCH_REFUSALS = new Set(['forbidden', 'address_search', 'invalid_search']);
 
-/** Every profile, searched and sorted, a page at a time. */
-export function PlayersCard() {
+/** Every profile a search finds, or all of them, sorted, a page at a time. */
+export function usePlayers(search: string) {
     const { t } = useI18n();
-    const words = t.players.list;
-    const me = useMe();
-    const sortId = useId();
-    const [draft, setDraft] = useState('');
-    const [search, setSearch] = useState('');
     const [sort, setSort] = useState<PlayerSort>('playTime');
     const list = useInfiniteQuery({ ...playersQuery(search, sort), placeholderData: keepPreviousData });
-    const players = list.data?.pages.flatMap((page) => page.players) ?? [];
-    // Visits read in the schedule's zone, which the list names itself; there are none to show before it.
-    const zone = list.data?.pages[0]?.zone ?? 'UTC';
     const refused =
         list.error instanceof ApiError && SEARCH_REFUSALS.has(list.error.code)
             ? errorMessage(t, list.error)
             : null;
-    const identifiers = allows(me, Permission.PlayerIdentifiersView);
+    return { search, sort, setSort, list, refused };
+}
+
+export function PlayersCard({ found }: { found: ReturnType<typeof usePlayers> }) {
+    const { t } = useI18n();
+    const words = t.players.list;
+    const sortId = useId();
+    const { search, sort, setSort, list, refused } = found;
+    const players = list.data?.pages.flatMap((page) => page.players) ?? [];
+    // Visits read in the schedule's zone, which the list names itself; there are none to show before it.
+    const zone = list.data?.pages[0]?.zone ?? 'UTC';
 
     return (
-        <Card id="players-list" icon={Contact} title={words.title} flush>
-            <form
-                className="flex flex-wrap items-start gap-3 border-b border-line p-5 max-md:p-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    setSearch(draft.trim());
-                }}
-            >
-                <TextField
-                    label={words.search}
-                    hint={identifiers ? words.searchHintIdentifiers : words.searchHint}
-                    error={refused ?? undefined}
-                    type="search"
-                    value={draft}
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    className="min-w-0 flex-1 basis-72"
-                    inputClassName="pl-8.5"
-                    after={
-                        <Search
-                            size={16}
-                            strokeWidth={1.5}
-                            className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
-                            aria-hidden="true"
-                        />
-                    }
-                    onChange={(event) => setDraft(event.target.value)}
-                />
-                <div className="flex gap-2 pt-6.5 max-md:w-full max-md:pt-0 max-md:[&>button]:flex-1">
-                    <Button type="submit" icon={Search}>
-                        {words.submit}
-                    </Button>
-                    {search !== '' && (
-                        <Button
-                            tone="ghost"
-                            onClick={() => {
-                                setDraft('');
-                                setSearch('');
-                            }}
-                        >
-                            {words.clear}
-                        </Button>
-                    )}
+        <Card id="players-list" icon={Contact} title={search === '' ? words.title : words.found} flush>
+            <div className="flex flex-col gap-1.5 border-b border-line p-4 md:hidden">
+                <label htmlFor={sortId} className="text-ui font-medium text-ink">
+                    {words.sort}
+                </label>
+                <div className="relative">
+                    <select
+                        id={sortId}
+                        className={cn(inputClass, 'appearance-none pr-9')}
+                        value={sort}
+                        onChange={(event) => setSort(event.target.value as PlayerSort)}
+                    >
+                        {SORTS.map((each) => (
+                            <option key={each} value={each}>
+                                {words.sorts[each]}
+                            </option>
+                        ))}
+                    </select>
+                    <ChevronDown
+                        size={16}
+                        strokeWidth={1.5}
+                        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-3"
+                        aria-hidden="true"
+                    />
                 </div>
-                <div className="flex w-full flex-col gap-1.5 md:hidden">
-                    <label htmlFor={sortId} className="text-ui font-medium text-ink">
-                        {words.sort}
-                    </label>
-                    <div className="relative">
-                        <select
-                            id={sortId}
-                            className={cn(inputClass, 'appearance-none pr-9')}
-                            value={sort}
-                            onChange={(event) => setSort(event.target.value as PlayerSort)}
-                        >
-                            {SORTS.map((each) => (
-                                <option key={each} value={each}>
-                                    {words.sorts[each]}
-                                </option>
-                            ))}
-                        </select>
-                        <ChevronDown
-                            size={16}
-                            strokeWidth={1.5}
-                            className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-3"
-                            aria-hidden="true"
-                        />
-                    </div>
-                </div>
-            </form>
+            </div>
             <div aria-busy={list.isFetching} className={cn(list.isPlaceholderData && 'opacity-50')}>
                 {list.isPending && (
                     <div className="flex flex-col gap-3 p-5">
@@ -241,7 +196,7 @@ function SortHeader({
 }
 
 function Name({ player }: { player: PlayerSummary }) {
-    return <ShownName name={player.name} label={player.label} player={player.id} />;
+    return <ShownName name={player.name} former={player.former} label={player.label} player={player.id} />;
 }
 
 function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {

@@ -2071,8 +2071,8 @@ The staff bans a player from their profile on the Players page, or bans identifi
 Bans page, with a reason and a length: an hour, a day, a week, a month, any number of minutes, or for
 good. A ban holds the player's licence and every other identifier and hardware token their profile
 links to, so a second account that shares their tokens is refused too. The Bans page lists active, ended
-and lifted bans, and finds them by name, licence, reason or ban ID; finding them by another identifier
-takes **View player identifiers**. Lifting a ban takes a permission of its own and keeps the ban in the
+and lifted bans, and finds them by any part of a name, a former one included, by licence, reason or ban
+ID; finding them by another identifier takes **View player identifiers**. Lifting a ban takes a permission of its own and keeps the ban in the
 list, with who lifted it and why. Every ban, every edit and every lift is in the audit log.
 
 The settings' Bans and kicks category keeps **ban templates**: the reasons you ban for most, each with

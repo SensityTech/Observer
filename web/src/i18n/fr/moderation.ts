@@ -372,9 +372,9 @@ export const bans = section('bans', {
         lifted: 'Levé',
     },
     search: 'Chercher',
-    searchHint: 'Un nom, une licence, des mots d’une raison, ou un ID de ban.',
+    searchHint: 'Un morceau d’un nom, même ancien, ou d’une raison, une licence, ou un ID de ban.',
     searchHintIdentifiers:
-        'Un nom, une licence ou un autre identifiant, des mots d’une raison, ou un ID de ban.',
+        'Un morceau d’un nom, même ancien, ou d’une raison, une licence ou un autre identifiant, ou un ID de ban.',
     submit: 'Chercher',
     clear: 'Effacer',
     caption: (filter) => `Bans\u00a0: ${filter.toLowerCase()}, les plus récents d’abord`,

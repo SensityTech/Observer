@@ -7,7 +7,7 @@ use observer_domain::allowlist::{AllowlistRequest, AllowlistSearch, AllowlistSet
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params, params_from_iter};
 
 use crate::database::StoreError;
-use crate::players::like_escaped;
+use crate::players::{anywhere, went_by};
 use crate::settings;
 use crate::time::Utc;
 
@@ -141,10 +141,15 @@ pub fn requests(
             let _ = write!(sql, " AND license = ?{}", values.len());
         }
         Some(AllowlistSearch::Text { text, code }) => {
-            values.push(Box::new(format!("{}%", like_escaped(text))));
+            values.push(Box::new(anywhere(text)));
             values.push(Box::new(code.clone()));
             let (name, code) = (values.len() - 1, values.len());
-            let _ = write!(sql, " AND (name LIKE ?{name} ESCAPE '\\' OR code = ?{code})");
+            let _ = write!(
+                sql,
+                " AND (name LIKE ?{name} ESCAPE '\\' OR code = ?{code}
+                       OR license IN (SELECT p.license FROM player p WHERE p.server_id = ?1 AND ({})))",
+                went_by("p", name)
+            );
         }
     }
     if let Some(after) = after {
@@ -293,14 +298,14 @@ pub fn approvals(
             let _ = write!(sql, " AND a.license = ?{}", values.len());
         }
         Some(AllowlistSearch::Text { text, code }) => {
-            values.push(Box::new(format!("{}%", like_escaped(text))));
-            values.push(Box::new(format!("%{}%", like_escaped(text))));
+            values.push(Box::new(anywhere(text)));
             values.push(Box::new(code.clone()));
-            let (start, anywhere, code) = (values.len() - 2, values.len() - 1, values.len());
+            let (text, code) = (values.len() - 1, values.len());
             let _ = write!(
                 sql,
-                " AND (coalesce(p.name, a.name) LIKE ?{start} ESCAPE '\\' OR a.note LIKE ?{anywhere} ESCAPE '\\'
-                       OR a.request = ?{code})"
+                " AND (a.name LIKE ?{text} ESCAPE '\\' OR a.note LIKE ?{text} ESCAPE '\\'
+                       OR a.request = ?{code} OR {})",
+                went_by("p", text)
             );
         }
     }
@@ -399,6 +404,26 @@ mod tests {
         id
     }
 
+    /// Observer saw them under these names, the first ones first.
+    fn seen(conn: &mut Connection, license: &str, names: &[&str]) {
+        let tx = conn.transaction().unwrap();
+        for (day, name) in names.iter().enumerate() {
+            crate::players::record_seen(
+                &tx,
+                &crate::players::Seen {
+                    server: "default",
+                    license,
+                    name: Some(name),
+                    others: &[],
+                    at: at(&format!("2026-11-0{}T00:00:00Z", day + 1)),
+                    pseudonym: [7; 16],
+                },
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+
     fn all() -> ListQuery {
         ListQuery {
             server: "default".to_owned(),
@@ -490,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn a_search_finds_a_request_by_its_code_its_licence_or_the_start_of_its_name() {
+    fn a_search_finds_a_request_by_its_code_its_licence_or_any_part_of_a_name() {
         let mut conn = memory();
         asked(
             &mut conn,
@@ -506,6 +531,7 @@ mod tests {
             "NAT-HAN",
             "2026-11-11T20:01:00Z",
         );
+        seen(&mut conn, &license('a'), &["xX_Reaper_Xx", "Nathan"]);
         let codes = |query: &ListQuery| -> Vec<String> {
             requests(&conn, query, None)
                 .unwrap()
@@ -520,7 +546,8 @@ mod tests {
         };
 
         assert_eq!(codes(&text("Nathan", Some("NAT-HAN"))), ["NAT-HAN", "AAA-AAA"]);
-        assert_eq!(codes(&text("kai", None)), ["NAT-HAN"]);
+        assert_eq!(codes(&text("ait", None)), ["NAT-HAN"]);
+        assert_eq!(codes(&text("reaper", None)), ["AAA-AAA"]);
         assert_eq!(codes(&text("%", None)), Vec::<String>::new());
         assert_eq!(codes(&by_license), ["NAT-HAN"]);
     }
@@ -550,20 +577,7 @@ mod tests {
     #[test]
     fn approvals_take_the_name_of_the_profile_and_are_found_by_name_note_licence_or_request() {
         let mut conn = memory();
-        let tx = conn.transaction().unwrap();
-        crate::players::record_seen(
-            &tx,
-            &crate::players::Seen {
-                server: "default",
-                license: &license('a'),
-                name: Some("Nyx"),
-                others: &[],
-                at: at("2026-11-01T00:00:00Z"),
-                pseudonym: [7; 16],
-            },
-        )
-        .unwrap();
-        tx.commit().unwrap();
+        seen(&mut conn, &license('a'), &["xX_Reaper_Xx", "Nyx"]);
         let nyx = approved(&mut conn, &license('a'), None, Some("K2P-7VD")).unwrap();
         let ahead = approved(&mut conn, &license('b'), Some("Sarah's brother"), None).unwrap();
         let ids = |query: &ListQuery, after: Option<i64>| -> Vec<i64> {
@@ -591,6 +605,7 @@ mod tests {
         assert_eq!(listed[0].note.as_deref(), Some("Sarah's brother"));
         assert_eq!(listed[1].request.as_deref(), Some("K2P-7VD"));
         assert_eq!(ids(&text("ny", None), None), [nyx]);
+        assert_eq!(ids(&text("reaper", None), None), [nyx]);
         assert_eq!(ids(&text("brother", None), None), [ahead]);
         assert_eq!(ids(&text("k2p7vd", Some("K2P-7VD")), None), [nyx]);
         assert_eq!(ids(&by_license, None), [ahead]);

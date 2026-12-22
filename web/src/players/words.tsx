@@ -61,6 +61,12 @@ export function LabelChip({ label }: { label: PlayerLabel }) {
 /** The name the panel calls a player by: the label's, when the server's resources gave one. */
 export const nameOf = (name: string | null, label: PlayerLabel | null) => label?.name ?? name;
 
+/** Why a search lists a player whose name now does not match it: the former one that does. */
+export function FormerName({ name }: { name: string }) {
+    const { t } = useI18n();
+    return <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">{t.players.formerly(name)}</span>;
+}
+
 /**
  * A player as the panel names them, opening their profile when it is written: by the label's name
  * when the server's resources gave one, with its chip and the FiveM name under it; by the FiveM name
@@ -68,10 +74,13 @@ export const nameOf = (name: string | null, label: PlayerLabel | null) => label?
  */
 export function ShownName({
     name,
+    former = null,
     label,
     player,
 }: {
     name: string;
+    /** The former name a search found them by. */
+    former?: string | null;
     label: PlayerLabel | null;
     player: number | null;
 }) {
@@ -99,6 +108,7 @@ export function ShownName({
                     {t.players.label.fivem(name === '' ? t.players.noName : name)}
                 </span>
             )}
+            {former !== null && <FormerName name={former} />}
         </span>
     );
 }

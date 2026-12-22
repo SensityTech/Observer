@@ -55,8 +55,6 @@ const RUN_MISSING: Duration = Duration::from_secs(10);
 const UPKEEP_EVERY: Duration = Duration::from_hours(1);
 /// Sessions are kept this long after they end.
 const SESSION_DAYS: i64 = 90;
-/// The most players a drop log search or a linked group stands for.
-const GROUP_LIMIT: u32 = 50;
 const PAGE: u32 = 50;
 const DROPS_SHOWN: u32 = 20;
 const ACTIVITY_DAYS: i64 = 90;
@@ -362,7 +360,7 @@ impl Players {
         Ok(self
             .inner
             .db
-            .read(move |conn| stored::pseudonyms(conn, &server, &filter, GROUP_LIMIT))
+            .read(move |conn| stored::pseudonyms(conn, &server, &filter))
             .await?)
     }
 

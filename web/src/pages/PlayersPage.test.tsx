@@ -127,6 +127,9 @@ const card = (id: string) => {
 /** Tables and their phone cards are both in the document, as CSS alone tells them apart: the table. */
 const rows = (id: string) => card(id).getAllByRole('row').slice(1);
 
+/** The titles of the cards the page shows, from its top. */
+const titles = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+
 /** The way to the settings that sat at the bottom of the page, now in Data kept. */
 const settingsLink = () =>
     [...document.querySelectorAll('a')].find((link) =>
@@ -345,6 +348,36 @@ describe('PlayersPage', () => {
             `${PLAYERS_PATH}?search=discord%3A123456789012345678`,
             expect.anything(),
         );
+    });
+
+    it('should put what a search finds first, with the former name that matched, until it is cleared', async () => {
+        const fetch = api((url) =>
+            url.pathname === PLAYERS_PATH && url.searchParams.get('search') === 'reaper'
+                ? json({ ...PLAYERS, players: [{ ...PLAYERS.players[0]!, former: 'xX_Reaper_Xx' }] })
+                : undefined,
+        );
+        await open('/players', MODERATOR, fetch);
+        const everything = titles();
+        const field = screen.getByLabelText<HTMLInputElement>(en.players.list.search);
+        const before = field.compareDocumentPosition(screen.getAllByRole('heading', { level: 2 })[0]!);
+
+        fireEvent.change(field, { target: { value: ' reaper ' } });
+        fireEvent.click(screen.getByRole('button', { name: en.players.list.submit }));
+        await settle();
+        await settle();
+        const found = titles();
+        const [ruby] = rows('players-list');
+        const former = within(ruby!).queryByText(en.players.formerly('xX_Reaper_Xx'));
+        fireEvent.click(screen.getByRole('button', { name: en.players.list.clear }));
+        await settle();
+        await settle();
+
+        expect(before & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+        expect(found).toEqual([en.players.list.found]);
+        expect(former).not.toBeNull();
+        expect(field.value).toBe('');
+        expect(titles()).toEqual(everything);
+        expect(everything.at(-1)).toBe(en.players.list.title);
     });
 
     it('should lead the owner alone to the retention and the import, now on the Settings page', async () => {

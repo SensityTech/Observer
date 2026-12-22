@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Ban as BanIcon, ChevronDown, Ellipsis, Pencil, Plus, Search, Undo2 } from 'lucide-react';
+import { Ban as BanIcon, ChevronDown, Ellipsis, Pencil, Plus, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { bansQuery } from '../api/bans';
@@ -15,9 +15,9 @@ import { BanEdits, BanEnds, madeBy, useBanScope } from '../bans/words';
 import { Button, buttonVariants } from '../components/Button';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
-import { TextField } from '../components/Field';
 import { Menu } from '../components/Menu';
 import { Notice } from '../components/Notice';
+import { SearchForm } from '../components/SearchForm';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
@@ -37,7 +37,6 @@ export function BansPage() {
     const words = t.bans;
     const me = useMe();
     const [filter, setFilter] = useState<BanFilter>('active');
-    const [draft, setDraft] = useState('');
     const [search, setSearch] = useState('');
     const [banning, setBanning] = useState(false);
     const [editing, setEditing] = useState<Ban | null>(null);
@@ -87,12 +86,17 @@ export function BansPage() {
             </div>
             {done !== null && <Notice tone={done.tone}>{done.message}</Notice>}
             <Card id="bans-list" icon={BanIcon} title={words.list} flush>
-                <form
-                    className="flex flex-wrap items-start gap-3 border-b border-line p-5 max-md:p-4"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        setSearch(draft.trim());
-                    }}
+                <SearchForm
+                    className="border-b border-line p-5 max-md:p-4"
+                    words={words}
+                    hint={
+                        allows(me, Permission.PlayerIdentifiersView)
+                            ? words.searchHintIdentifiers
+                            : words.searchHint
+                    }
+                    refused={refused}
+                    search={search}
+                    onSearch={setSearch}
                 >
                     <div className="flex w-full">
                         <Segmented
@@ -103,48 +107,7 @@ export function BansPage() {
                             onChange={setFilter}
                         />
                     </div>
-                    <TextField
-                        label={words.search}
-                        hint={
-                            allows(me, Permission.PlayerIdentifiersView)
-                                ? words.searchHintIdentifiers
-                                : words.searchHint
-                        }
-                        error={refused ?? undefined}
-                        type="search"
-                        value={draft}
-                        spellCheck={false}
-                        autoCapitalize="none"
-                        autoComplete="off"
-                        className="min-w-0 flex-1 basis-72"
-                        inputClassName="pl-8.5"
-                        after={
-                            <Search
-                                size={16}
-                                strokeWidth={1.5}
-                                className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
-                                aria-hidden="true"
-                            />
-                        }
-                        onChange={(event) => setDraft(event.target.value)}
-                    />
-                    <div className="flex gap-2 pt-6.5 max-md:w-full max-md:pt-0 max-md:[&>button]:flex-1">
-                        <Button type="submit" icon={Search}>
-                            {words.submit}
-                        </Button>
-                        {search !== '' && (
-                            <Button
-                                tone="ghost"
-                                onClick={() => {
-                                    setDraft('');
-                                    setSearch('');
-                                }}
-                            >
-                                {words.clear}
-                            </Button>
-                        )}
-                    </div>
-                </form>
+                </SearchForm>
                 <div aria-busy={list.isFetching} className={cn(list.isPlaceholderData && 'opacity-50')}>
                     {list.isPending && (
                         <div className="flex flex-col gap-3 p-5">

@@ -1963,6 +1963,7 @@ export const en = {
         copyLicence: (license: string) => `Copy the licence ${license}`,
         // A name the player chose that nothing was left of once cleaned of control characters.
         noName: 'No name',
+        formerly: (name: string) => `Formerly ${name}`,
         // What the server's own resources call a player, a character for instance: their word,
         // which the panel shows as given and never takes for who the player is.
         label: {
@@ -2021,10 +2022,12 @@ export const en = {
         },
         list: {
             title: 'All players',
+            found: 'Players found',
             search: 'Search players',
-            searchHint: "The start of a name or of a label's name, a label's whole ID, or a licence.",
+            searchHint:
+                "Any part of a name, a former one too, or of a label's name, a label's whole ID, or a licence.",
             searchHintIdentifiers:
-                "The start of a name or of a label's name, a label's whole ID, a licence, or any identifier with its prefix, such as discord:. Never an address.",
+                "Any part of a name, a former one too, or of a label's name, a label's whole ID, a licence, or any identifier with its prefix, such as discord:. Never an address.",
             submit: 'Search',
             clear: 'Clear',
             sort: 'Sort by',
@@ -2546,8 +2549,9 @@ export const en = {
             lifted: 'Lifted',
         } satisfies Record<BanState, string>,
         search: 'Search',
-        searchHint: 'A name, a licence, words of a reason, or a ban ID.',
-        searchHintIdentifiers: 'A name, a licence or another identifier, words of a reason, or a ban ID.',
+        searchHint: 'Any part of a name, a former one too, or of a reason, a licence, or a ban ID.',
+        searchHintIdentifiers:
+            'Any part of a name, a former one too, or of a reason, a licence or another identifier, or a ban ID.',
         submit: 'Search',
         clear: 'Clear',
         caption: (filter: string) => `Bans: ${filter.toLowerCase()}, latest first`,
@@ -3086,9 +3090,10 @@ export const en = {
             anySignature: 'Any signature',
             signatureId: (id: number) => `Signature ${id}`,
             player: 'Player',
-            playerHint: "Player: the start of a name or of a label's name, a label's whole ID, or a licence.",
+            playerHint:
+                "Player: any part of a name, a former one too, or of a label's name, a label's whole ID, or a licence.",
             playerHintIdentifiers:
-                "Player: the start of a name or of a label's name, a label's whole ID, a licence, or any identifier with its prefix, such as discord:. Never an address. A player typed takes the place of a profile kept.",
+                "Player: any part of a name, a former one too, or of a label's name, a label's whole ID, a licence, or any identifier with its prefix, such as discord:. Never an address. A player typed takes the place of a profile kept.",
             run: 'Run',
             runInvalid: 'A run is a number, as the log shows it.',
             apply: 'Apply',
@@ -6046,7 +6051,7 @@ export const en = {
                 suggestions: 'Players Observer knows',
                 online: 'online',
                 noMatch:
-                    'No player Observer knows starts with this. Paste the licence of someone it has not seen.',
+                    'No player Observer knows goes by this name. Paste the licence of someone it has not seen.',
                 picked: (name: string, licence: string) => `${name} · ${licence}`,
                 note: 'Name or note',
                 noteHint:
@@ -6483,7 +6488,7 @@ export const en = {
         player: 'Player',
         playerTitle: 'Lines about one player',
         playerPlaceholder: 'A name or a licence',
-        playerHint: 'Paste a licence, or type the start of a name the Players page knows.',
+        playerHint: 'Paste a licence, or type any part of a name the Players page knows, a former one too.',
         playerNone: 'No player matches.',
         playerPick: 'Show their lines',
         clearPlayer: (name: string) => `Show every player again, not only ${name}`,

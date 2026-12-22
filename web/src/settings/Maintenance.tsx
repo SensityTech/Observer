@@ -28,6 +28,7 @@ import { errorMessage } from '../i18n/errors';
 import { zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { FormerName } from '../players/words';
 import { fill } from '../lib/fill';
 import { useDebounced } from '../lib/useDebounced';
 import { SettingsForm, useSection } from './Form';
@@ -484,6 +485,7 @@ function AddPass({
                             <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">
                                 {player.name}
                             </span>
+                            {player.former !== null && <FormerName name={player.former} />}
                             <span className="font-mono text-small text-ink-3">
                                 {shortLicence(player.license)}
                             </span>

@@ -253,7 +253,7 @@ pub struct PlayerQuery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerFilter {
     All,
-    /// The start of a name or of a label's name, or a label's whole id, any case.
+    /// Part of a name, a former one included, or of a label's name; or a label's whole id. Any case.
     Name(String),
     License(String),
     Identifier(IdentifierKind, String),
@@ -262,15 +262,16 @@ pub enum PlayerFilter {
 /// A page of the players list, and each row's sort key for the next page.
 pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary, i64)>, StoreError> {
     let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(query.recent_from.clone())];
+    let mut former = "NULL";
     let filter = match &query.filter {
         PlayerFilter::All => String::new(),
-        PlayerFilter::Name(start) => {
-            values.push(Box::new(format!("{}%", like_escaped(start))));
-            values.push(Box::new(start.clone()));
-            format!(
-                " AND (p.name LIKE ?2 ESCAPE '\\' OR p.id IN ({}))",
-                labelled(2, 3)
-            )
+        PlayerFilter::Name(part) => {
+            values.push(Box::new(anywhere(part)));
+            values.push(Box::new(part.clone()));
+            former = "CASE WHEN p.name LIKE ?2 ESCAPE '\\' THEN NULL ELSE (
+                          SELECT n.name FROM player_name n WHERE n.player = p.id AND n.name LIKE ?2 ESCAPE '\\'
+                          ORDER BY n.last_seen DESC, n.name LIMIT 1) END";
+            format!(" AND ({})", named("p", 2, 3))
         }
         PlayerFilter::License(license) => {
             values.push(Box::new(license.clone()));
@@ -312,41 +313,54 @@ pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary
                  SELECT p.id, p.name, p.license, p.play_ms, p.imported_ms,
                      coalesce((SELECT sum(d.play_ms) FROM player_day d WHERE d.player = p.id AND d.day >= ?1), 0)
                          AS recent,
-                     p.sessions, p.first_seen, p.last_seen
+                     p.sessions, p.first_seen, p.last_seen, {former} AS former
                  FROM player p WHERE p.server_id = ?{server}{filter}
              ) AS listed
          ){after} ORDER BY sort_key DESC, id DESC LIMIT ?{}",
         values.len()
     );
     let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map(params_from_iter(values), |row| Ok((summary(row)?, row.get(9)?)))?;
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        let found = PlayerSummary {
+            former: row.get(9)?,
+            ..summary(row)?
+        };
+        Ok((found, row.get(10)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The players a label matches by the start of its name, a `LIKE` pattern in parameter `pattern`,
-/// or by its whole id, in parameter `id`.
-fn labelled(pattern: usize, id: usize) -> String {
+/// The condition a name search puts on `player`, the table or its alias: parameter `pattern` is
+/// the `LIKE` pattern a name, a former name or a label's name matches, `id` a label's whole id.
+fn named(player: &str, pattern: usize, id: usize) -> String {
     format!(
-        "SELECT l.player FROM player_label l
-         WHERE l.name LIKE ?{pattern} ESCAPE '\\' OR l.label_id = ?{id} COLLATE NOCASE"
+        "{}
+         OR {player}.id IN (SELECT l.player FROM player_label l
+                            WHERE l.name LIKE ?{pattern} ESCAPE '\\' OR l.label_id = ?{id} COLLATE NOCASE)",
+        went_by(player, pattern)
     )
 }
 
-/// The pseudonyms of the players a filter matches, at most `limit`: what the drop log looks for.
+/// The condition that a player, the table or its alias, goes or went by a name: parameter `pattern`
+/// is the `LIKE` pattern the name matches.
+pub(crate) fn went_by(player: &str, pattern: usize) -> String {
+    format!(
+        "{player}.name LIKE ?{pattern} ESCAPE '\\'
+         OR {player}.id IN (SELECT n.player FROM player_name n WHERE n.name LIKE ?{pattern} ESCAPE '\\')"
+    )
+}
+
+/// The pseudonyms of the players a filter matches: what the drop log looks for.
 pub fn pseudonyms(
     conn: &Connection,
     server: &str,
     filter: &PlayerFilter,
-    limit: u32,
 ) -> Result<Vec<[u8; 16]>, StoreError> {
-    let (clause, values): (String, Vec<Box<dyn ToSql>>) = match filter {
+    let (clause, mut values): (String, Vec<Box<dyn ToSql>>) = match filter {
         PlayerFilter::All => ("1".to_owned(), Vec::new()),
-        PlayerFilter::Name(start) => (
-            format!("name LIKE ?1 ESCAPE '\\' OR id IN ({})", labelled(1, 2)),
-            vec![
-                Box::new(format!("{}%", like_escaped(start))),
-                Box::new(start.clone()),
-            ],
+        PlayerFilter::Name(part) => (
+            named("player", 1, 2),
+            vec![Box::new(anywhere(part)), Box::new(part.clone())],
         ),
         PlayerFilter::License(license) => ("license = ?1".to_owned(), vec![Box::new(license.clone())]),
         PlayerFilter::Identifier(kind, value) => (
@@ -356,12 +370,9 @@ pub fn pseudonyms(
             vec![Box::new(kind.as_str()), Box::new(value.clone())],
         ),
     };
-    let mut values = values;
     values.push(Box::new(server.to_owned()));
-    values.push(Box::new(limit));
     let mut statement = conn.prepare(&format!(
-        "SELECT pseudonym FROM player WHERE server_id = ?{} AND ({clause}) ORDER BY id LIMIT ?{}",
-        values.len() - 1,
+        "SELECT pseudonym FROM player WHERE server_id = ?{} AND ({clause})",
         values.len()
     ))?;
     let rows = statement.query_map(params_from_iter(values), |row| row.get(0))?;
@@ -427,14 +438,17 @@ pub fn pseudonyms_of(conn: &Connection, server: &str, players: &[i64]) -> Result
     Ok(found)
 }
 
-pub(crate) fn like_escaped(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+/// The `LIKE` pattern of a text found anywhere, its own wildcards taken as they are written.
+pub(crate) fn anywhere(text: &str) -> String {
+    let escaped = text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    format!("%{escaped}%")
 }
 
 fn summary(row: &Row<'_>) -> rusqlite::Result<PlayerSummary> {
     Ok(PlayerSummary {
         id: row.get(0)?,
         name: row.get(1)?,
+        former: None,
         license: row.get(2)?,
         play_ms: row.get(3)?,
         imported_ms: row.get(4)?,

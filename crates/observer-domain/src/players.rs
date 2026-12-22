@@ -241,7 +241,7 @@ pub fn hidden(c: char) -> bool {
 /// What someone typed into a players search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Search {
-    /// The start of a name or of a label's name, or the whole of a label's id.
+    /// Part of a name, a former one included, or of a label's name; or the whole of a label's id.
     Name(String),
     License(String),
     /// Any other identifier, which only those who see identifiers may search by.
@@ -314,6 +314,8 @@ pub enum PlayerSort {
 pub struct PlayerSummary {
     pub id: i64,
     pub name: String,
+    /// The former name a search found them by, when their name now does not match it.
+    pub former: Option<String>,
     pub license: String,
     /// Time connected that Observer saw, in milliseconds.
     pub play_ms: i64,

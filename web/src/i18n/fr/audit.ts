@@ -70,7 +70,7 @@ export const logs = section('logs', {
     player: 'Joueur',
     playerTitle: 'Lignes sur un joueur',
     playerPlaceholder: 'Un nom ou une licence',
-    playerHint: 'Collez une licence, ou tapez le début d’un nom que connaît la page Joueurs.',
+    playerHint: 'Collez une licence, ou tapez un morceau d’un nom que connaît la page Joueurs, même ancien.',
     playerNone: 'Aucun joueur ne correspond.',
     playerPick: 'Afficher ses lignes',
     clearPlayer: (name) => `Afficher de nouveau tous les joueurs, pas seulement ${name}`,

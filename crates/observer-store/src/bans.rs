@@ -14,7 +14,7 @@ use observer_domain::bans::{
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params, params_from_iter};
 
 use crate::database::StoreError;
-use crate::players::like_escaped;
+use crate::players::{anywhere, went_by};
 use crate::settings;
 use crate::time::Utc;
 
@@ -352,7 +352,7 @@ pub enum BanMatch {
     All,
     /// A ban's code, or the same text as [`BanMatch::Text`] reads it.
     CodeOrText(String, String),
-    /// The start of a name, or words anywhere in the reason.
+    /// Part of a name the player goes or went by, or of the reason.
     Text(String),
     License(String),
     Identifier(String, String),
@@ -419,14 +419,14 @@ pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, Stor
     edited(conn, rows.collect::<Result<_, _>>()?)
 }
 
-/// The condition a text search puts on a ban, its values pushed: the start of its name or of its
-/// profile's, or words anywhere in its reason.
+/// The condition a text search puts on a ban, its value pushed: part of its name, of one its
+/// profile has or had, or of its reason.
 fn text_matches(values: &mut Vec<Box<dyn ToSql>>, text: &str) -> String {
-    values.push(Box::new(format!("{}%", like_escaped(text))));
-    values.push(Box::new(format!("%{}%", like_escaped(text))));
-    let (start, anywhere) = (values.len() - 1, values.len());
+    values.push(Box::new(anywhere(text)));
+    let text = values.len();
     format!(
-        "coalesce(b.name, profile.name) LIKE ?{start} ESCAPE '\\' OR b.reason LIKE ?{anywhere} ESCAPE '\\'"
+        "b.name LIKE ?{text} ESCAPE '\\' OR b.reason LIKE ?{text} ESCAPE '\\' OR {}",
+        went_by("profile", text)
     )
 }
 
@@ -1413,8 +1413,63 @@ mod tests {
             .unwrap()
             .len()
         };
-        assert_eq!(found("test", "kaito_r"), 1);
+        assert_eq!(
+            found("test", "kaito_r"),
+            2,
+            "both show the profile of that name there"
+        );
         assert_eq!(found("default", "kaito_r"), 0);
+    }
+
+    #[test]
+    fn a_ban_is_found_by_part_of_any_name_its_player_went_by() {
+        let mut conn = memory();
+        let license = format!("license:{LICENSE_HEX}");
+        let tx = conn.transaction().unwrap();
+        for (name, when) in [
+            ("xX_Reaper_Xx", "2026-11-01T19:00:00Z"),
+            ("Nathan", "2026-11-10T19:00:00Z"),
+        ] {
+            crate::players::record_seen(
+                &tx,
+                &crate::players::Seen {
+                    server: "default",
+                    license: &license,
+                    name: Some(name),
+                    others: &[],
+                    at: at(when),
+                    pseudonym: [1; 16],
+                },
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        write(
+            &mut conn,
+            "AAAA-AAAA",
+            None,
+            &[(LICENSE.to_owned(), LICENSE_HEX.to_owned())],
+        );
+        let found = |text: &str| {
+            page(
+                &conn,
+                &BanQuery {
+                    server: "default".to_owned(),
+                    filter: BanFilter::Active,
+                    search: BanMatch::Text(text.to_owned()),
+                    after: None,
+                    limit: 10,
+                    now: at("2026-11-11T00:00:00Z"),
+                },
+            )
+            .unwrap()
+            .len()
+        };
+
+        assert_eq!(found("aito"), 1, "the name on the ban");
+        assert_eq!(found("ATHAN"), 1, "the name they go by now");
+        assert_eq!(found("reaper"), 1, "a former name");
+        assert_eq!(found("rea%er"), 0);
     }
 
     #[test]

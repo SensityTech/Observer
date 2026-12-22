@@ -471,10 +471,10 @@ fn the_sessions_sort_counts_a_session_under_way_as_the_list_shows_it() {
 }
 
 #[test]
-fn a_name_search_matches_the_start_of_a_name_literally() {
+fn a_name_search_matches_any_part_of_a_name_literally() {
     let mut conn = memory();
-    see(&mut conn, ADA, "Ada_99", &[], "2026-10-31T10:00:00Z");
-    see(&mut conn, GRACE, "Adax99", &[], "2026-10-31T10:00:00Z");
+    see(&mut conn, ADA, "[FR] Ada_99", &[], "2026-10-31T10:00:00Z");
+    see(&mut conn, GRACE, "[FR] Adax99", &[], "2026-10-31T10:00:00Z");
     let query = |filter| PlayerQuery {
         server: "default".to_owned(),
         filter,
@@ -492,8 +492,56 @@ fn a_name_search_matches_the_start_of_a_name_literally() {
     .unwrap();
 
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].0.name, "Ada_99");
+    assert_eq!(found[0].0.name, "[FR] Ada_99");
+    assert_eq!(found[0].0.former, None);
     assert_eq!(by_discord, []);
+}
+
+#[test]
+fn a_search_finds_a_player_by_a_former_name_and_says_which() {
+    let mut conn = memory();
+    see(&mut conn, ADA, "xX_Reaper_Xx", &[], "2026-10-01T10:00:00Z");
+    see(&mut conn, ADA, "Reaper", &[], "2026-10-02T10:00:00Z");
+    let ada = see(&mut conn, ADA, "Ada", &[], "2026-10-03T10:00:00Z").0;
+    see(&mut conn, GRACE, "reaper", &[], "2026-09-30T10:00:00Z");
+    let query = PlayerQuery {
+        server: "default".to_owned(),
+        filter: PlayerFilter::Name("REAPER".to_owned()),
+        sort: PlayerSort::LastSeen,
+        recent_from: "2026-10-02".to_owned(),
+        after: None,
+        limit: 10,
+    };
+
+    let found = page(&conn, &query).unwrap();
+    let everyone = page(
+        &conn,
+        &PlayerQuery {
+            filter: PlayerFilter::All,
+            ..query.clone()
+        },
+    )
+    .unwrap();
+    let everyone_named = pseudonyms(&conn, "default", &query.filter).unwrap();
+
+    let named = |rows: &[(PlayerSummary, i64)]| -> Vec<(String, Option<String>)> {
+        rows.iter()
+            .map(|(row, _)| (row.name.clone(), row.former.clone()))
+            .collect()
+    };
+    assert_eq!(
+        named(&found),
+        [
+            ("Ada".to_owned(), Some("Reaper".to_owned())),
+            ("reaper".to_owned(), None),
+        ]
+    );
+    assert_eq!(
+        named(&everyone),
+        [("Ada".to_owned(), None), ("reaper".to_owned(), None)]
+    );
+    assert_eq!(everyone_named.len(), 2);
+    assert!(everyone_named.contains(&pseudonyms_of(&conn, "default", &[ada]).unwrap()[0]));
 }
 
 fn give_label(conn: &mut Connection, license: &str, name: Option<&str>, id: Option<&str>, when: &str) {
@@ -586,7 +634,7 @@ fn only_the_fifty_latest_labels_are_kept() {
 }
 
 #[test]
-fn a_search_finds_a_player_by_the_start_of_a_label_name_or_its_whole_id() {
+fn a_search_finds_a_player_by_part_of_a_label_name_or_its_whole_id() {
     let mut conn = memory();
     see(&mut conn, ADA, "Ada", &[], "2026-10-31T10:00:00Z");
     see(&mut conn, GRACE, "Grace", &[], "2026-10-31T10:00:00Z");
@@ -613,12 +661,12 @@ fn a_search_finds_a_player_by_the_start_of_a_label_name_or_its_whole_id() {
             .collect()
     };
 
-    assert_eq!(found("john"), ["Ada"]);
+    assert_eq!(found("doe"), ["Ada"]);
     assert_eq!(found("char-1234"), ["Ada"]);
     assert_eq!(found("CHAR-12"), Vec::<String>::new(), "an id is matched whole");
     assert_eq!(found("Gra"), ["Grace"]);
     assert_eq!(
-        pseudonyms(&conn, "default", &PlayerFilter::Name("CHAR-1234".to_owned()), 10)
+        pseudonyms(&conn, "default", &PlayerFilter::Name("CHAR-1234".to_owned()))
             .unwrap()
             .len(),
         1

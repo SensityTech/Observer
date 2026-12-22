@@ -2,13 +2,15 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 
+import { Permission } from '../api/generated/Permission';
 import { communityQuery } from '../api/players';
-import { useMe } from '../auth/me';
+import { allows, useMe } from '../auth/me';
 import { Notice } from '../components/Notice';
+import { SearchForm } from '../components/SearchForm';
 import { useI18n } from '../i18n/I18nProvider';
 import { CommunitySection } from '../players/CommunitySection';
 import { OnlineCard } from '../players/OnlineCard';
-import { PlayersCard } from '../players/PlayersCard';
+import { PlayersCard, usePlayers } from '../players/PlayersCard';
 import { ZoneNote } from '../players/words';
 import { useSchedule } from '../schedule/context';
 import { MovedSettings } from '../settings/Moved';
@@ -34,6 +36,9 @@ export function PlayersPage() {
     const community = useQuery(communityQuery);
     const scheduled = useSchedule().zone;
     const zone = community.data?.zone ?? scheduled ?? 'UTC';
+    const [search, setSearch] = useState('');
+    const found = usePlayers(search);
+    const words = t.players.list;
     return (
         <div className="flex flex-col gap-5 max-md:gap-4">
             <div className="page-head">
@@ -43,9 +48,24 @@ export function PlayersPage() {
                 <ZoneNote zone={zone} />
             </div>
             {forgotten && <Notice tone="success">{t.players.forgotten}</Notice>}
-            <OnlineCard />
-            <CommunitySection />
-            <PlayersCard />
+            <SearchForm
+                words={words}
+                hint={
+                    allows(me, Permission.PlayerIdentifiersView)
+                        ? words.searchHintIdentifiers
+                        : words.searchHint
+                }
+                refused={found.refused}
+                search={search}
+                onSearch={setSearch}
+            />
+            {search === '' && (
+                <>
+                    <OnlineCard />
+                    <CommunitySection />
+                </>
+            )}
+            <PlayersCard found={found} />
             {me.isOwner && <MovedSettings category="data" setting="linkDays" page="players" />}
         </div>
     );

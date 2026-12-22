@@ -77,6 +77,11 @@ export function PlayerFilter({ onPick }: { onPick: (license: string) => void }) 
                                 onClick={() => onPick(player.license)}
                             >
                                 <span className="truncate">{player.label?.name ?? player.name}</span>
+                                {player.former !== null && (
+                                    <span className="truncate text-meta text-ink-3">
+                                        {t.players.formerly(player.former)}
+                                    </span>
+                                )}
                                 <span className="ml-auto truncate font-mono text-caption text-ink-3">
                                     {player.license}
                                 </span>

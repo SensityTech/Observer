@@ -16,6 +16,7 @@ export const players = section('players', {
     offline: 'Hors ligne',
     copyLicence: (license) => `Copier la licence ${license}`,
     noName: 'Sans nom',
+    formerly: (name) => `Avant\u00a0: ${name}`,
     label: {
         given: (resource) =>
             resource === null
@@ -72,10 +73,12 @@ export const players = section('players', {
     },
     list: {
         title: 'Tous les joueurs',
+        found: 'Joueurs trouvés',
         search: 'Chercher des joueurs',
-        searchHint: 'Le début d’un nom ou du nom d’un libellé, l’ID complet d’un libellé, ou une licence.',
+        searchHint:
+            'Un morceau d’un nom, même ancien, ou du nom d’un libellé, l’ID complet d’un libellé, ou une licence.',
         searchHintIdentifiers:
-            'Le début d’un nom ou du nom d’un libellé, l’ID complet d’un libellé, une licence, ou un identifiant avec son préfixe, comme discord:. Jamais une adresse.',
+            'Un morceau d’un nom, même ancien, ou du nom d’un libellé, l’ID complet d’un libellé, une licence, ou un identifiant avec son préfixe, comme discord:. Jamais une adresse.',
         submit: 'Chercher',
         clear: 'Effacer',
         sort: 'Trier par',

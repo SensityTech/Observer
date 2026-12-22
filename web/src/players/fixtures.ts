@@ -94,6 +94,7 @@ export const PLAYERS: PlayerPage = {
         {
             id: 7,
             name: 'Ruby Vex',
+            former: null,
             license: LICENSE,
             playMs: 34 * HOUR,
             importedMs: 280 * HOUR,
