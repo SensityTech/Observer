@@ -13,6 +13,8 @@ import { ConsolePage } from './ConsolePage';
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const frame = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+/** Long enough without a scroll for the last one to be over. */
+const scrolled = () => act(() => new Promise((resolve) => setTimeout(resolve, 200)));
 
 /** jsdom lays nothing out: the test says when an element changed size. */
 const observed = new Map<Element, Set<ResizeObserverCallback>>();
@@ -117,8 +119,11 @@ const consoleWith = async (
     await frame();
     // By its place rather than its name, which counts the lines a paused view holds.
     const output = within(view.getByRole('region', { name: en.console.card })).getByRole('region');
-    // Where the browser leaves the view when something above the card takes some of its height.
+    // At the newest line, then where the browser leaves the view when something above the card takes
+    // some of its height.
     Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 1800 });
+    output.scrollTop = 1800;
+    fireEvent.scroll(output);
     output.scrollTop = 1200;
     const more = (batch: ConsoleLine[]) =>
         act(() =>
@@ -160,6 +165,57 @@ describe('ConsolePage', () => {
         await resized(output);
 
         expect(output.scrollTop).toBe(1200);
+        live.stop();
+    });
+
+    it('should keep following when lines come in below a view nobody moved', async () => {
+        const { output, live } = await consoleWith(120);
+        output.scrollTop = 1800;
+        Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 2400 });
+
+        fireEvent.scroll(output);
+
+        expect(output.scrollTop).toBe(2400);
+        live.stop();
+    });
+
+    it('should keep following a reader who stops within two lines of the newest one', async () => {
+        const { output, queryByText, live } = await consoleWith(120);
+        output.scrollTop = 1780;
+
+        fireEvent.scroll(output);
+        expect(output.scrollTop).toBe(1780);
+        expect(queryByText(en.console.held)).toBeNull();
+        await scrolled();
+
+        expect(output.scrollTop).toBe(1800);
+        expect(queryByText(en.console.held)).toBeNull();
+        live.stop();
+    });
+
+    it('should say that it no longer follows a reader who scrolled up, and lead back', async () => {
+        const { output, getByText, getByRole, queryByRole, live } = await consoleWith(120);
+        fireEvent.scroll(output);
+        await scrolled();
+
+        expect(getByText(en.console.held)).toBeTruthy();
+        fireEvent.click(getByRole('button', { name: en.console.newest }));
+
+        expect(output.scrollTop).toBe(1800);
+        expect(getByText(en.console.link.live)).toBeTruthy();
+        expect(queryByRole('button', { name: en.console.newest })).toBeNull();
+        live.stop();
+    });
+
+    it('should follow the newest line again when a reader who scrolled up while paused resumes', async () => {
+        const { output, getByRole, getByText, live } = await consoleWith(120);
+        fireEvent.click(getByRole('button', { name: en.console.pause }));
+        fireEvent.scroll(output);
+
+        fireEvent.click(getByRole('button', { name: en.console.resume }));
+
+        expect(output.scrollTop).toBe(1800);
+        expect(getByText(en.console.link.live)).toBeTruthy();
         live.stop();
     });
 

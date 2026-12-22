@@ -4598,6 +4598,7 @@ export const en = {
             refused: 'reload needed',
         } satisfies Record<LinkState, string>,
         paused: 'paused',
+        held: 'scrolled up',
         pause: 'Pause',
         resume: 'Resume',
         download: 'Download logs',
@@ -4608,6 +4609,7 @@ export const en = {
         restarted:
             'Observer restarted here: whatever the previous one printed after the line above is in the log files.',
         newLines: (lines: number) => count(lines, { one: 'new line', other: 'new lines' }),
+        newest: 'Newest line',
         commandLabel: 'Command to send to FXServer',
         enterKey: 'Enter',
         send: 'to send',

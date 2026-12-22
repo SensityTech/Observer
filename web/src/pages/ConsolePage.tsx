@@ -40,15 +40,28 @@ const EVERY_KIND = { stdout: true, stderr: true, command: true, observer: true }
     LineKind,
     boolean
 >;
-/** The view follows the newest line while it is this close to the bottom. */
-const BOTTOM = 6;
+/** How far up the reader moves before the view stops following the newest line. */
+const LEAVES = 6;
+/** Two lines: a reader who stops this close to the bottom is still at the newest line. */
+const REJOINS = 30;
+/** A scroll is over once it has not moved for this long. */
+const SETTLED = 150;
 /** How often a screen reader hears what came in, rather than every line. */
 const SUMMARY_EVERY = 15_000;
 /** Phones, where the card is sized to fill the screen under the mobile bar. */
 const PHONE = '(max-width: 760px)';
 
-/** What the view holds still: the rows as they were when the reader paused or scrolled up. */
-type Frozen = { rows: readonly Row[]; received: number };
+/**
+ * What the view holds still: the rows as they were when the reader paused or scrolled up. It says so
+ * once `settled`: a nudge of a line or two is followed again before anything shows.
+ */
+type Frozen = { rows: readonly Row[]; received: number; settled: boolean };
+
+/** Scrolls to the newest line, and gives where that is. */
+const toEnd = (element: HTMLElement) => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+};
 
 export function ConsolePage() {
     const { t } = useI18n();
@@ -66,6 +79,9 @@ export function ConsolePage() {
     const [announcement, setAnnouncement] = useState('');
     const card = useRef<HTMLElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
+    // Where the view last stood: only a reader who moves up from there stops it following.
+    const stood = useRef(0);
+    const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
     // What the screen reader summary counts from: the backlog of the first snapshot is not news.
     const summarised = useRef<{ received: number; errors: number } | null>(null);
 
@@ -120,7 +136,7 @@ export function ConsolePage() {
     useLayoutEffect(() => {
         const element = scroller.current;
         if (frozen === null && element !== null) {
-            element.scrollTop = element.scrollHeight;
+            stood.current = toEnd(element);
         }
     }, [frozen, total, visible.length]);
 
@@ -133,40 +149,51 @@ export function ConsolePage() {
             return;
         }
         const pin = new ResizeObserver(() => {
-            element.scrollTop = element.scrollHeight;
+            stood.current = toEnd(element);
         });
         pin.observe(element);
         return () => pin.disconnect();
     }, [following]);
 
-    const atBottom = () => {
+    const below = () => {
         const element = scroller.current;
-        return element === null || element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM;
+        return element === null ? 0 : element.scrollHeight - element.scrollTop - element.clientHeight;
     };
     const follow = () => {
+        clearTimeout(settling.current);
         setPaused(false);
         setFrozen(null);
     };
     const onScroll = () => {
-        if (paused) {
+        const element = scroller.current;
+        if (paused || element === null) {
             return;
         }
-        if (atBottom()) {
+        const up = element.scrollTop < stood.current;
+        stood.current = element.scrollTop;
+        clearTimeout(settling.current);
+        if (below() < LEAVES) {
             setFrozen(null);
-        } else if (frozen === null) {
-            setFrozen({ rows, received: store.received() });
+            return;
         }
+        if (frozen === null && !up) {
+            stood.current = toEnd(element);
+            return;
+        }
+        setFrozen((current) => current ?? { rows, received: store.received(), settled: false });
+        settling.current = setTimeout(() => {
+            const back = below() < REJOINS;
+            setFrozen((current) => (back ? null : current && { ...current, settled: true }));
+        }, SETTLED);
     };
     const togglePause = () => {
         if (paused) {
-            setPaused(false);
-            if (atBottom()) {
-                setFrozen(null);
-            }
-        } else {
-            setPaused(true);
-            setFrozen((current) => current ?? { rows, received: store.received() });
+            follow();
+            return;
         }
+        clearTimeout(settling.current);
+        setPaused(true);
+        setFrozen((current) => ({ ...(current ?? { rows, received: store.received() }), settled: true }));
     };
     const jumpToEnd = () => {
         follow();
@@ -174,6 +201,7 @@ export function ConsolePage() {
         scrollPageToCard();
     };
 
+    const held = frozen?.settled === true;
     const unseen = frozen === null ? 0 : store.received() - frozen.received;
 
     // A short summary now and then, rather than a live region a screen reader would drown in.
@@ -244,13 +272,14 @@ export function ConsolePage() {
                         {/* No line comes while the link is down, paused or not: the pill says so first. */}
                         <span className="live">
                             <span
-                                className={cn(
-                                    'led',
-                                    link === 'live' ? !paused && 'led-live' : LINK_LED[link],
-                                )}
+                                className={cn('led', link === 'live' ? !held && 'led-live' : LINK_LED[link])}
                                 aria-hidden="true"
                             />
-                            {link === 'live' && paused ? t.console.paused : t.console.link[link]}
+                            {link !== 'live' || !held
+                                ? t.console.link[link]
+                                : paused
+                                  ? t.console.paused
+                                  : t.console.held}
                         </span>
                         <Button
                             size="sm"
@@ -323,10 +352,10 @@ export function ConsolePage() {
                 </section>
 
                 <div className="console-dock">
-                    {unseen > 0 && (
+                    {held && (unseen > 0 || !paused) && (
                         <button type="button" className="new-lines" onClick={jumpToEnd}>
                             <ArrowDown size={14} strokeWidth={1.5} aria-hidden="true" />
-                            {t.console.newLines(unseen)}
+                            {unseen > 0 ? t.console.newLines(unseen) : t.console.newest}
                         </button>
                     )}
                     <CommandLine

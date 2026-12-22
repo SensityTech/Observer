@@ -137,6 +137,7 @@ export const console = section('console', {
         refused: 'rechargement nécessaire',
     },
     paused: 'en pause',
+    held: 'défilement arrêté',
     pause: 'Pause',
     resume: 'Reprendre',
     download: 'Télécharger les journaux',
@@ -147,6 +148,7 @@ export const console = section('console', {
     restarted:
         'Observer a redémarré ici\u00a0: ce que le précédent a écrit après la ligne ci-dessus est dans les fichiers journaux.',
     newLines: (lines) => count(lines, { one: 'nouvelle ligne', other: 'nouvelles lignes' }),
+    newest: 'Dernière ligne',
     commandLabel: 'Commande à envoyer à FXServer',
     enterKey: 'Entrée',
     send: 'pour envoyer',

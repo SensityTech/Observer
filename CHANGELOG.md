@@ -20,6 +20,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ### Fixes
 
+- The console stopped following its output when the view moved by half a line, and still said that it was streaming; **Resume**, after a pause, did not bring it back either. It now follows on after a nudge of a line or two, **Resume** always leads to the newest line, and once you scroll up it says so and offers the way back, even while nothing new comes. In a window under about 700 pixels high, the command line, then the newest line, fell below the screen: the console now fits one of 570.
 - An open menu closed as soon as anything on the page scrolled, such as the console following its output. It now closes only when its own button moves away.
 - A crash that FXServer came back from within half a minute was missing from **Recent** on the Overview.
 - The status bar said that no restart was coming while Observer waited to start FXServer again after a failure. It now says when.
