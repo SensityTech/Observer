@@ -239,8 +239,10 @@ export const overview = section('overview', {
         title: 'À regarder',
         meta: (items, over) => `${number(items)} sur ${over}`,
         nothing: (over) => `Rien à regarder sur ${over}.`,
-        foot: 'Les crashs, blocages et alertes des dernières 24 h, puis ce qui s’est dégradé sur la période.',
+        foot: 'Les crashs, blocages et alertes des dernières 24 h, l’état des sauvegardes et du disque, puis ce qui s’est dégradé sur la période.',
         chips: {
+            backup: 'Sauvegarde',
+            disk: 'Disque',
             rising: 'En hausse',
             newCrash: 'Nouveau crash',
             crashAgain: 'Crashs répétés',
@@ -249,6 +251,16 @@ export const overview = section('overview', {
             memory: 'Mémoire',
             handles: 'Handles',
         },
+        backupFailed: 'La dernière sauvegarde de la base de données a échoué.',
+        backupPartial: (stored, total) =>
+            `La dernière sauvegarde de la base de données n’est arrivée que dans ${number(stored)} de ses ${number(total)} destinations.`,
+        copyFailed: (destination, problem) => `${destination}\u00a0: ${problem}`,
+        stateCopyLate: (last) =>
+            last === null
+                ? 'La copie quotidienne de la base d’Observer, qui contient les comptes et les bans, n’a encore jamais pu être faite\u00a0: le journal d’Observer dit pourquoi.'
+                : `La copie quotidienne de la base d’Observer, qui contient les comptes et les bans, n’a pas été faite depuis le ${last}\u00a0: le journal d’Observer dit pourquoi.`,
+        diskFull: (free, total) =>
+            `Le disque du dossier de données d’Observer est presque plein\u00a0: il reste ${free} sur ${total}.`,
         dropsRising: (change, now, before) =>
             `Les départs inattendus ont augmenté de ${change} : ${now} pour 100 heures-joueur, contre ${before} avant.`,
         newCrash: (crashes, players) =>

@@ -24,7 +24,7 @@ use observer_domain::backups::{
     BackupSettingsChange, BeforeRestarts, ClientView, CopyState, DatabaseConnection, DatabaseRestore,
     DeleteReason, DestinationChange, DestinationDraft, DestinationField, DestinationIssue, DestinationTarget,
     DestinationTestRequest, DestinationTestResult, FieldProblem, MAX_RESTART_WAIT_SECONDS, Secret, SftpAuth,
-    SourceKind, SourceTestRequest, SourceTestResult, SourceView, parse_connection_string,
+    SourceKind, SourceTestRequest, SourceTestResult, SourceView, StateCopy, parse_connection_string,
 };
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::features::Feature;
@@ -34,7 +34,7 @@ use observer_fxserver::cfg::ConnectionString;
 use observer_fxserver::pre_launch::{self, PreLaunch, PreLaunchFuture, PreLaunchRequest};
 use observer_fxserver::supervisor::Cause;
 use observer_store::backups::{self as store, DestinationRow, NewRun, Saved};
-use observer_store::{Database, launch};
+use observer_store::{BackupKind, Database, launch};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::JoinHandle;
@@ -48,6 +48,10 @@ use crate::schedule::fixed_occurrences;
 use crate::{Caller, Clock, Error, ToolsHook};
 
 const RECENT_RUNS: u32 = 5;
+/// Observer copies its own database once a day and looks every hour whether it is due.
+const STATE_COPY_LATE: SignedDuration = SignedDuration::from_hours(26);
+/// How long the copy due as Observer starts has to be made.
+const STATE_COPY_DUE: SignedDuration = SignedDuration::from_mins(10);
 const DEFAULT_PAGE: u32 = 50;
 const MAX_PAGE: u32 = 200;
 /// A fixed time found later than this, after a host slept through it, is given up.
@@ -102,6 +106,7 @@ struct Inner {
     server: Arc<str>,
     db: Database,
     clock: Clock,
+    started: Timestamp,
     work: PathBuf,
     schedule: Option<watch::Receiver<ScheduleStatus>>,
     running: Mutex<Option<Running>>,
@@ -270,6 +275,7 @@ impl Backups {
         let inner = Arc::new(Inner {
             server: setup.server.as_str().into(),
             db: setup.db,
+            started: setup.clock.now(),
             clock: setup.clock,
             work,
             schedule: setup.schedule,
@@ -905,7 +911,26 @@ impl Backups {
         let next_before = (runs.len() == limit as usize)
             .then(|| runs.last().map(|run| run.id))
             .flatten();
-        Ok(BackupRunsPage { runs, next_before })
+        Ok(BackupRunsPage {
+            runs,
+            next_before,
+            state_copy: self.state_copy().await,
+        })
+    }
+
+    async fn state_copy(&self) -> StateCopy {
+        let newest = match self.inner.db.newest_backup(BackupKind::Daily).await {
+            Ok(newest) => newest,
+            Err(error) => {
+                warn!(%error, "cannot list the copies of Observer's database");
+                None
+            }
+        };
+        let at = newest.and_then(|at| Timestamp::try_from(at).ok());
+        let now = self.inner.clock.now();
+        let late = now.duration_since(self.inner.started) > STATE_COPY_DUE
+            && at.is_none_or(|at| now.duration_since(at) > STATE_COPY_LATE);
+        StateCopy { at, late }
     }
 
     pub async fn run(&self, id: i64) -> Result<BackupRun, Error> {

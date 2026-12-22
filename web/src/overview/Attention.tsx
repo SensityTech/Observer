@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, type LinkProps } from '@tanstack/react-router';
 import {
     ArrowRight,
+    DatabaseBackup,
     EyeOff,
     HardDrive,
     MemoryStick,
@@ -14,12 +15,14 @@ import {
 } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 
+import { copiesOf } from '../api/backups';
 import { resourcesQuery, signaturesQuery, summaryQuery } from '../api/drops';
 import type { Alert } from '../api/generated/Alert';
 import { Permission } from '../api/generated/Permission';
 import { growthQuery } from '../api/metrics';
 import { consoleFindingsQuery } from '../api/server';
 import { allows, useMe } from '../auth/me';
+import { backupTrouble, latestBackupsQuery } from '../backups/trouble';
 import { buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { useAlerts } from '../diagnostics/alerts';
@@ -31,6 +34,8 @@ import { formatClock, formatDay, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
+import { DISK_DANGER, fullDisk } from '../metrics/disk';
+import { useLiveMetrics } from '../metrics/live';
 import { useSchedule } from '../schedule/context';
 import { ListingHelp } from '../server/ListingHelp';
 import { usePeriodEvents } from './data';
@@ -38,7 +43,10 @@ import type { Period } from './period';
 
 type Tone = 'warning' | 'danger';
 
-/** Something that needs a look: an alert of the last 24 hours, or what got worse over the period. */
+/**
+ * Something that needs a look: an alert of the last 24 hours, a backup or a disk as they are now, or
+ * what got worse over the period.
+ */
 export type AttentionItem = {
     key: string;
     /** When it happened, written in the time column; nothing for a trend. */
@@ -56,14 +64,16 @@ export type AttentionItem = {
 
 /**
  * What needs a look, alerts first, newest first: crashes and hangs, shells the tree started, a
- * server the server list cannot reach; then, for who may read them, unexpected drops that rise, new
- * crash signatures and the change they followed, players who crash again and again, a resource that
- * kicks more, errors in the console since the start, and memory or handles that keep growing.
+ * server the server list cannot reach; then, for who may read them, a backup that failed, a disk
+ * nearly full, unexpected drops that rise, new crash signatures and the change they followed,
+ * players who crash again and again, a resource that kicks more, errors in the console since the
+ * start, and memory or handles that keep growing.
  */
 export const useAttention = (period: Period): AttentionItem[] => {
     const { t, locale, format } = useI18n();
     const words = t.overview.attention;
     const me = useMe();
+    // Every time of the Overview reads the server's clock.
     const zone = useSchedule().zone ?? 'UTC';
     const drops = allows(me, Permission.DropsView);
     const alerts = useAlerts();
@@ -81,6 +91,10 @@ export const useAttention = (period: Period): AttentionItem[] => {
     const events = usePeriodEvents(period);
     const findings = useQuery({ ...consoleFindingsQuery, enabled: allows(me, Permission.ConsoleView) });
     const growth = useQuery(growthQuery);
+    const seesBackups = allows(me, Permission.BackupsView);
+    const { data: runs } = useQuery({ ...latestBackupsQuery, enabled: seesBackups });
+    const backups = seesBackups ? runs : undefined;
+    const { recent } = useLiveMetrics();
     const now = useNow(60_000);
     const stability = (hash?: string) => ({
         to: '/statistics/stability' as const,
@@ -97,6 +111,7 @@ export const useAttention = (period: Period): AttentionItem[] => {
         const crash = crashOf(alert);
         return {
             ...describe(t, alert),
+            time: formatClock(locale, alert.lastAt, zone),
             alert,
             link:
                 crash === null || !diagnostics
@@ -104,6 +119,64 @@ export const useAttention = (period: Period): AttentionItem[] => {
                     : { label: words.links.diagnostics, to: '/diagnostics', search: { crash } },
         };
     });
+
+    const toBackups = { label: t.nav.backups, to: '/backups' as const };
+    const backup = backupTrouble(backups?.runs ?? [], now);
+    if (backup !== null) {
+        const { stored, total } = copiesOf(backup);
+        const failed = backup.copies.filter((copy) => copy.state === 'failed');
+        const why = failed.length > 0 || backup.error === null ? '' : ` ${t.backups.problems[backup.error]}`;
+        items.push({
+            key: `backup-${backup.id}`,
+            time: when(backup.finishedAt ?? backup.startedAt),
+            tone: backup.outcome === 'failed' ? 'danger' : 'warning',
+            icon: DatabaseBackup,
+            chip: words.chips.backup,
+            sentence:
+                backup.outcome === 'partial'
+                    ? words.backupPartial(stored, total)
+                    : `${words.backupFailed}${why}`,
+            facts: failed.map(({ destination, error }) =>
+                words.copyFailed(
+                    destination,
+                    error === null ? t.backups.destinations.failed : t.backups.short[error],
+                ),
+            ),
+            link: toBackups,
+        });
+    }
+    const copy = backups?.stateCopy;
+    if (copy?.late === true) {
+        items.push({
+            key: 'state-copy',
+            time: null,
+            tone: 'warning',
+            icon: DatabaseBackup,
+            chip: words.chips.backup,
+            sentence: words.stateCopyLate(copy.at === null ? null : when(copy.at)),
+            facts: [],
+            link: null,
+        });
+    }
+
+    const measures = {
+        label: words.links.measures,
+        to: '/statistics' as const,
+        search: { tab: 'measures' as const },
+    };
+    const disk = fullDisk(recent);
+    if (disk !== null) {
+        items.push({
+            key: 'disk',
+            time: null,
+            tone: disk.free < DISK_DANGER ? 'danger' : 'warning',
+            icon: HardDrive,
+            chip: words.chips.disk,
+            sentence: words.diskFull(format.bytes(disk.free), format.bytes(disk.total)),
+            facts: [],
+            link: measures,
+        });
+    }
 
     const unexpected = summary.data?.tiles.find((tile) => tile.kind === 'unexpected')?.trend ?? null;
     if (unexpected?.verdict === 'rising' && unexpected.now !== null && unexpected.before !== null) {
@@ -215,11 +288,6 @@ export const useAttention = (period: Period): AttentionItem[] => {
         });
     }
 
-    const measures = {
-        label: words.links.measures,
-        to: '/statistics' as const,
-        search: { tab: 'measures' as const },
-    };
     const memory = growth.data?.private ?? null;
     if (memory?.leak === true) {
         items.push({
@@ -287,11 +355,7 @@ export function Attention({ period }: { period: Period }) {
 }
 
 function AttentionRow({ item }: { item: AttentionItem }) {
-    const { format } = useI18n();
-    const { alert } = item;
-    const time =
-        alert === undefined ? item.time : format.dateTime(new Date(alert.lastAt), { dateStyle: undefined });
-    const { facts } = item;
+    const { alert, facts, time } = item;
     return (
         <li className="grid grid-cols-[46px_minmax(0,1fr)_auto] items-baseline gap-x-3.5 gap-y-1 border-b border-line py-2.75 last:border-b-0 max-md:grid-cols-[minmax(0,1fr)]">
             <span

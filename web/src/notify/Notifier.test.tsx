@@ -2,13 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { BackupRunsPage } from '../api/generated/BackupRunsPage';
 import type { ServerStatus } from '../api/generated/ServerStatus';
 import { ArtifactsProvider } from '../artifacts/context';
 import { MeContext } from '../auth/me';
+import { FAILED, runsPage, STORED } from '../backups/fixtures';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
+import { diskSample } from '../metrics/fixtures';
 import { ServerStatusProvider } from '../server/context';
 import { openSettings, OWNER, settle } from '../settings/fixtures';
 import { Notifier } from './Notifier';
@@ -68,8 +71,9 @@ const live = async (children: React.ReactNode) => {
         },
         refetch: () => {},
     });
+    const client = new QueryClient();
     const view = render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
             <I18nProvider>
                 <MeContext value={OWNER}>
                     <LiveContext value={realtime}>
@@ -85,13 +89,17 @@ const live = async (children: React.ReactNode) => {
     await settle();
     const say = (message: unknown) => act(() => socket?.message(JSON.stringify(message)));
     say({ type: 'hello', connectionId: 1, contract: 1 });
-    return { ...view, realtime, say };
+    return { ...view, client, realtime, say };
 };
+
+/** The backups' runs as Observer answers them, whatever is asked. */
+const serve = (page: BackupRunsPage) => vi.stubGlobal('fetch', async () => Response.json(page));
 
 describe('Notifier', () => {
     beforeEach(() => {
         Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
         vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+        serve(runsPage([]));
     });
 
     afterEach(() => {
@@ -127,6 +135,37 @@ describe('Notifier', () => {
             },
         ]);
         realtime.stop();
+    });
+
+    it('should tell of a backup that fails and of a disk that fills up, not of the ones it found so', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-02T15:00:00Z') });
+        const { shown } = browser('granted');
+        serve(runsPage([STORED]));
+        setNotifyChoice(OWNER.id, true);
+        const { client, say, realtime } = await live(<Notifier />);
+
+        say({ type: 'snapshot', topic: 'metrics.live', data: { latest: diskSample(100, 40) } });
+        say({ type: 'event', topic: 'metrics.live', data: diskSample(105, 9.5) });
+        say({ type: 'event', topic: 'metrics.live', data: diskSample(110, 9) });
+        serve(runsPage([FAILED, STORED]));
+        await act(() => client.invalidateQueries({ queryKey: ['backups'] }));
+        await act(() => client.invalidateQueries({ queryKey: ['backups'] }));
+        await settle();
+
+        expect(shown.map(({ title, options }) => [title, options.body, options.tag])).toEqual([
+            [
+                en.notify.titles.diskFull,
+                "9.5 GB left on the disk of Observer's data folder.",
+                'observer:diskFull:105',
+            ],
+            [
+                en.notify.titles.backupFailed,
+                'No destination holds a new copy. The dump tool failed.',
+                'observer:backupFailed:42',
+            ],
+        ]);
+        realtime.stop();
+        vi.useRealTimers();
     });
 
     it('should stay quiet while the panel is in front', async () => {

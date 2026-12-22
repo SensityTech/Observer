@@ -3,6 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
+use observer_store::BackupKind;
 use serde_json::{Value, json};
 
 use super::{OWNER_PASSWORD, Server, Session};
@@ -236,7 +237,33 @@ async fn a_download_takes_its_permission_and_the_password_again() {
         )
         .await;
     assert_eq!(history.status, StatusCode::OK, "{}", history.text);
-    assert_eq!(history.json(), json!({ "runs": [], "nextBefore": null }));
+    assert_eq!(history.json()["runs"], json!([]));
+    assert_eq!(history.json()["nextBefore"], Value::Null);
+}
+
+#[tokio::test]
+async fn observers_own_daily_copy_is_late_once_it_had_the_time_to_be_made() {
+    const RUNS: &str = "/api/servers/default/backups/runs";
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "viewer", VIEW).await;
+    let other = server.member(&owner, "other", "1").await;
+    let copy = async || {
+        let reply = server.call(Method::GET, RUNS, Some(&viewer), None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
+        reply.json()["stateCopy"].clone()
+    };
+
+    assert_eq!(copy().await, json!({ "at": null, "late": false }));
+    server.clock.advance(SignedDuration::from_mins(11));
+    assert_eq!(copy().await, json!({ "at": null, "late": true }));
+    server.db.backup(BackupKind::Daily).await.unwrap();
+    let made = copy().await;
+    assert!(made["at"].is_string(), "{made}");
+    assert_eq!(made["late"], false);
+
+    let refused = server.call(Method::GET, RUNS, Some(&other), None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

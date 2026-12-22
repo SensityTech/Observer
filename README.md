@@ -86,8 +86,8 @@ server events, and your own resources decide what to do with them.
   Discord webhooks.
 - **Crash knowledge.** What a crash signature means, written by the staff and shown on every crash of
   it, shared between servers as a JSON file. Off until the owner turns it on.
-- **Notifications.** A crash, a hang, a restart that failed or an alert rule, in the browser of each
-  member of the staff who asks for it.
+- **Notifications.** A crash, a hang, a restart that failed, a backup that failed, a disk nearly full or
+  an alert rule, in the browser of each member of the staff who asks for it.
 
 ### Moderate
 
@@ -979,9 +979,10 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
 - Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
   on under **Settings → My account → Browser notifications**, for the browser they use: while the
   panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
-  not start again, stopped answering, that a new build failed its trial, or that an alert rule of the
-  log channels matched a line they read. Over HTTPS, a phone can
-  add the panel to its home screen from the browser's menu.
+  not start again, stopped answering, that a new build failed its trial, that a backup of the database
+  failed or missed a destination, that the disk is nearly full, or that an alert rule of the log
+  channels matched a line they read. Over HTTPS, a phone can add the panel to its home screen from the
+  browser's menu.
 
 ### Traefik
 
@@ -2029,6 +2030,12 @@ Observer can back up the game server's database, the one oxmysql or mysql-async 
   S3-compatible store (AWS, Cloudflare R2, Backblaze B2, MinIO, Garage...), over HTTPS. Each keeps the
   last copies or those of the last days, as you set it, and never loses its newest: older copies go
   only after a new one arrived. Observer deletes only the files it wrote.
+- **When one fails**, or misses one of its destinations, **Needs attention** on the Overview says which
+  and why, to the accounts that see the backups, until the next one reaches them all, for a week at
+  most. It also says when the daily copy of Observer's own database is over two hours late, and, to
+  everyone who sees the Overview, when the disk of Observer's data folder is nearly full: under a tenth
+  left, or under 20 GB on a large disk. No other disk is looked at, and none with the statistics
+  turned off.
 - **Restoring** from the panel is off until the owner turns **Database restores** on, in Settings,
   under Features. Then each backup with a stored copy gets **Restore** in the history. A restore writes
   over the database the settings name now, the one the next backup would dump:

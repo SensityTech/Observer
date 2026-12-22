@@ -1026,6 +1026,19 @@ pub struct BackupRunsPage {
     pub runs: Vec<BackupRun>,
     /// The `before` that reads the next page, null on the last.
     pub next_before: Option<i64>,
+    pub state_copy: StateCopy,
+}
+
+/// The copy Observer makes of its own database every day, apart from the game server's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StateCopy {
+    /// When the latest was made; null while there is none.
+    #[ts(as = "Option<String>")]
+    pub at: Option<Timestamp>,
+    /// The next one should have been made by now.
+    pub late: bool,
 }
 
 /// `POST …/backups/source/test`: the stored settings, or a draft with its password.

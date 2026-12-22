@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { ArtifactNotice } from '../api/generated/ArtifactNotice';
 import type { ServerStatus } from '../api/generated/ServerStatus';
-import { buildEvent, serverEvent } from './events';
+import { FAILED, RUN, runsPage, STORED } from '../backups/fixtures';
+import { en } from '../i18n/english';
+import { diskSample, GB } from '../metrics/fixtures';
+import { backupEvent, buildEvent, diskEvent, serverEvent, stateCopyEvent } from './events';
 
 const ONLINE: ServerStatus = {
     state: 'online',
@@ -89,5 +92,73 @@ describe('buildEvent', () => {
         expect(
             buildEvent(ROLLED_BACK, { ...ROLLED_BACK, kind: 'probationFailed', other: null }),
         ).toMatchObject({ kind: 'probationFailed', other: null });
+    });
+});
+
+describe('backupEvent', () => {
+    const now = Date.parse('2026-11-02T15:00:00Z');
+
+    it('should name a backup that failed or stopped short, once, and nothing the first read says', () => {
+        const before = runsPage([STORED]);
+
+        expect(backupEvent(before, runsPage([RUN, STORED]), now)).toMatchObject({
+            kind: 'backupPartial',
+            tag: 'observer:backupPartial:41',
+            copies: { stored: 2, total: 3 },
+            problem: 'authentication',
+        });
+        expect(backupEvent(before, runsPage([FAILED, STORED]), now)).toMatchObject({
+            kind: 'backupFailed',
+            problem: 'dumpFailed',
+        });
+        expect(backupEvent(null, runsPage([FAILED]), now)).toBeNull();
+        expect(backupEvent(runsPage([FAILED]), runsPage([FAILED, STORED]), now)).toBeNull();
+        expect(backupEvent(runsPage([FAILED]), runsPage([{ ...STORED, id: 43 }, FAILED]), now)).toBeNull();
+    });
+
+    it('should say how many destinations hold the new copy, in the singular too', () => {
+        const partial = backupEvent(runsPage([STORED]), runsPage([RUN, STORED]), now)!;
+        const said = (stored: number, total: number) =>
+            en.notify.bodies.backupPartial({ ...partial, copies: { stored, total } });
+
+        expect(said(2, 3)).toBe('2 of 3 destinations hold the new copy.');
+        expect(said(1, 2)).toBe('1 of 2 destinations holds the new copy.');
+    });
+
+    it('should name one that was under way when last read', () => {
+        const running = { ...FAILED, finishedAt: null, outcome: null, error: null };
+
+        expect(backupEvent(runsPage([STORED]), runsPage([running, STORED]), now)).toBeNull();
+        expect(backupEvent(runsPage([running, STORED]), runsPage([FAILED, STORED]), now)?.kind).toBe(
+            'backupFailed',
+        );
+    });
+});
+
+describe('stateCopyEvent', () => {
+    it("should name Observer's own copy as it becomes late, not while it stays so", () => {
+        const late = runsPage([], { late: true });
+
+        expect(stateCopyEvent(runsPage([]), late)).toMatchObject({
+            kind: 'stateCopyLate',
+            tag: 'observer:stateCopyLate:2026-11-02T04:00:00Z',
+        });
+        expect(stateCopyEvent(late, late)).toBeNull();
+        expect(stateCopyEvent(null, late)).toBeNull();
+    });
+});
+
+describe('diskEvent', () => {
+    it('should name the disk as it fills up, again only once room came back', () => {
+        const free = [30, null, 9, 11, 9, 13, 8];
+        let full: boolean | null = null;
+        const told = free.map((left, index) => {
+            const weighed = diskEvent(full, diskSample(index, left));
+            full = weighed.full;
+            return weighed.event?.free ?? null;
+        });
+
+        expect(told).toEqual([null, null, 9 * GB, null, null, null, 8 * GB]);
+        expect(diskEvent(null, diskSample(1, 9))).toEqual({ event: null, full: true });
     });
 });

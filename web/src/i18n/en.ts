@@ -924,8 +924,10 @@ export const en = {
             title: 'Needs attention',
             meta: (items: number, over: string) => `${formatNumber('en', items)} over ${over}`,
             nothing: (over: string) => `Nothing needs a look over ${over}.`,
-            foot: 'Crashes, hangs and alerts of the last 24 h, then what got worse over the period.',
+            foot: 'Crashes, hangs and alerts of the last 24 h, the backups and the disk as they are now, then what got worse over the period.',
             chips: {
+                backup: 'Backup',
+                disk: 'Disk',
                 rising: 'Rising',
                 newCrash: 'New crash',
                 crashAgain: 'Crash again',
@@ -934,6 +936,16 @@ export const en = {
                 memory: 'Memory',
                 handles: 'Handles',
             },
+            backupFailed: 'The last backup of the database failed.',
+            backupPartial: (stored: number, total: number) =>
+                `The last backup of the database reached ${formatNumber('en', stored)} of its ${formatNumber('en', total)} destinations.`,
+            copyFailed: (destination: string, problem: string) => `${destination}: ${problem}`,
+            stateCopyLate: (last: string | null) =>
+                last === null
+                    ? "The daily copy of Observer's own database, which holds the accounts and the bans, could not be made yet: Observer's log says why."
+                    : `The daily copy of Observer's own database, which holds the accounts and the bans, has not been made since ${last}: Observer's log says why.`,
+            diskFull: (free: string, total: string) =>
+                `The disk of Observer's data folder is nearly full: ${free} left of ${total}.`,
             dropsRising: (change: string, now: string, before: string) =>
                 `Unexpected drops rose ${change}: ${now} per 100 player-hours, against ${before} before.`,
             newCrash: (crashes: number, players: number) =>
@@ -1748,6 +1760,10 @@ export const en = {
             restartFailed: 'FXServer did not start again',
             unreachable: 'FXServer is not answering',
             probationFailed: 'A new build failed its trial',
+            backupFailed: 'The backup of the database failed',
+            backupPartial: 'A backup did not reach every destination',
+            stateCopyLate: "Observer's daily copy of its database is late",
+            diskFull: 'The disk is nearly full',
         } satisfies Record<NotifyKind, string>,
         bodies: {
             crash: (event) => `${event.server ?? 'The server'} stopped by itself. Observer starts it again.`,
@@ -1762,6 +1778,12 @@ export const en = {
                 event.other === null
                     ? `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes.`
                     : `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes: FXServer went back to build ${event.other}.`,
+            backupFailed: () => 'No destination holds a new copy.',
+            backupPartial: ({ copies }) =>
+                `${formatNumber('en', copies?.stored ?? 0)} of ${formatNumber('en', copies?.total ?? 0)} destinations ${copies?.stored === 1 ? 'holds' : 'hold'} the new copy.`,
+            stateCopyLate: () => "It holds the accounts and the bans. Observer's log says why.",
+            diskFull: ({ free }) =>
+                `${formatBytes('en', free ?? 0)} left on the disk of Observer's data folder.`,
         } satisfies Record<NotifyKind, (event: NotifyEvent) => string>,
     },
     alerts: {
@@ -5510,7 +5532,7 @@ export const en = {
             },
             notifications: {
                 label: 'Browser notifications',
-                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, or an alert rule of the log channels matched a line you read. Only what your account can see.',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, a backup of the database failed, the disk is nearly full, or an alert rule of the log channels matched a line you read. Only what your account can see.',
             },
             refusalLanguage: {
                 label: 'Language of the refusal',

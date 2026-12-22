@@ -548,7 +548,7 @@ export const settings = section('settings', {
         },
         notifications: {
             label: 'Notifications du navigateur',
-            about: 'Dans ce navigateur, tant que le panel est ouvert dans un onglet que vous ne regardez pas\u00a0: FXServer a planté, ne répond plus, n’a pas redémarré ou ne répond pas aux vérifications, un nouveau build a échoué à sa période d’essai, ou une règle d’alerte des canaux de journaux a reconnu une ligne que vous lisez. Seulement ce que votre compte peut voir.',
+            about: 'Dans ce navigateur, tant que le panel est ouvert dans un onglet que vous ne regardez pas\u00a0: FXServer a planté, ne répond plus, n’a pas redémarré ou ne répond pas aux vérifications, un nouveau build a échoué à sa période d’essai, une sauvegarde de la base de données a échoué, le disque est presque plein, ou une règle d’alerte des canaux de journaux a reconnu une ligne que vous lisez. Seulement ce que votre compte peut voir.',
         },
         refusalLanguage: {
             label: 'Langue du refus',

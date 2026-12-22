@@ -4,11 +4,11 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { BackupDestination } from '../api/generated/BackupDestination';
-import type { BackupRun } from '../api/generated/BackupRun';
 import type { BackupsView } from '../api/generated/BackupsView';
 import type { DatabaseRestore } from '../api/generated/DatabaseRestore';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
+import { RUN, runsPage } from '../backups/fixtures';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { BackupsPage } from './BackupsPage';
@@ -86,75 +86,6 @@ const destination = (id: number, name: string, change: Partial<BackupDestination
     last: { run: 41, state: 'stored', at: '2026-11-02T13:48:00Z', error: null, errorDetail: null },
     ...change,
 });
-
-const RUN: BackupRun = {
-    id: 41,
-    trigger: 'restart',
-    actor: null,
-    startedAt: '2026-11-02T13:47:00Z',
-    finishedAt: '2026-11-02T13:47:38Z',
-    outcome: 'partial',
-    engine: 'mariaDb',
-    database: 'sensity_main',
-    host: '127.0.0.1:3306',
-    client: 'mariadb-dump 11.7.2-MariaDB',
-    fileName: 'sensity_main-20261102T134700Z-41.sql.gz',
-    sqlBytes: 4_000_000_000,
-    fileBytes: 432_013_312,
-    fileSha256: 'a'.repeat(64),
-    serverStarted: false,
-    looseTables: [],
-    looseTableCount: 0,
-    error: null,
-    errorDetail: null,
-    copies: [
-        {
-            id: 101,
-            destinationId: 1,
-            destination: 'This machine',
-            kind: 'local',
-            state: 'stored',
-            location: 'D:\\Backups\\sensity\\sensity_main-20261102T134700Z-41.sql.gz',
-            bytes: 432_013_312,
-            startedAt: '2026-11-02T13:47:39Z',
-            storedAt: '2026-11-02T13:47:45Z',
-            deletedAt: null,
-            deleteReason: null,
-            error: null,
-            errorDetail: null,
-        },
-        {
-            id: 102,
-            destinationId: 2,
-            destination: 'Backblaze B2',
-            kind: 's3',
-            state: 'stored',
-            location: 'main/sensity_main-20261102T134700Z-41.sql.gz',
-            bytes: 432_013_312,
-            startedAt: '2026-11-02T13:47:46Z',
-            storedAt: '2026-11-02T13:48:00Z',
-            deletedAt: null,
-            deleteReason: null,
-            error: null,
-            errorDetail: null,
-        },
-        {
-            id: 103,
-            destinationId: 3,
-            destination: 'Storage box',
-            kind: 'sftp',
-            state: 'failed',
-            location: 'sensity/sensity_main-20261102T134700Z-41.sql.gz',
-            bytes: null,
-            startedAt: '2026-11-02T13:48:01Z',
-            storedAt: null,
-            deletedAt: null,
-            deleteReason: null,
-            error: 'authentication',
-            errorDetail: 'the server refused the key for u412',
-        },
-    ],
-};
 
 const VIEW: BackupsView = {
     settings: {
@@ -252,7 +183,7 @@ const serve = (replies: Record<string, unknown>) => {
 
 const SERVED = {
     'GET /servers/default/backups': VIEW,
-    'GET /servers/default/backups/runs': { runs: [RUN], nextBefore: null },
+    'GET /servers/default/backups/runs': runsPage([RUN]),
 };
 
 /** The same Observer with restores on. */

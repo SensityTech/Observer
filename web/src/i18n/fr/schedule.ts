@@ -1,3 +1,4 @@
+import { formatBytes } from '../format';
 import { section } from '../translation';
 import { count, list, number, ordinal } from './words';
 
@@ -175,6 +176,10 @@ export const notify = section('notify', {
         restartFailed: 'FXServer n’a pas redémarré',
         unreachable: 'FXServer ne répond pas',
         probationFailed: 'Un nouveau build a échoué à sa période d’essai',
+        backupFailed: 'La sauvegarde de la base de données a échoué',
+        backupPartial: 'Une sauvegarde n’est pas arrivée partout',
+        stateCopyLate: 'La copie de la base d’Observer est en retard',
+        diskFull: 'Le disque est presque plein',
     },
     bodies: {
         crash: (event) => `${event.server ?? 'Le serveur'} s’est arrêté de lui-même. Observer le redémarre.`,
@@ -188,6 +193,12 @@ export const notify = section('notify', {
             event.other === null
                 ? `Le build ${event.build ?? ''} a planté ou ne répondait plus avant de tenir 10 minutes.`
                 : `Le build ${event.build ?? ''} a planté ou ne répondait plus avant de tenir 10 minutes\u00a0: FXServer est revenu au build ${event.other}.`,
+        backupFailed: () => 'Aucune destination n’a de nouvelle copie.',
+        backupPartial: ({ copies }) =>
+            `La nouvelle copie est dans ${count(copies?.stored ?? 0, { one: 'destination', other: 'destinations' })} sur ${number(copies?.total ?? 0)}.`,
+        stateCopyLate: () => 'Elle contient les comptes et les bans. Le journal d’Observer dit pourquoi.',
+        diskFull: ({ free }) =>
+            `Il reste ${formatBytes('fr', free ?? 0)} sur le disque du dossier de données d’Observer.`,
     },
 });
 
