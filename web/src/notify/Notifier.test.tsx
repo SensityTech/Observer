@@ -7,6 +7,7 @@ import type { ServerStatus } from '../api/generated/ServerStatus';
 import { ArtifactsProvider } from '../artifacts/context';
 import { MeContext } from '../auth/me';
 import { FAILED, runsPage, STORED } from '../backups/fixtures';
+import { latestBackupsQuery } from '../backups/trouble';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
@@ -143,6 +144,8 @@ describe('Notifier', () => {
         serve(runsPage([STORED]));
         setNotifyChoice(OWNER.id, true);
         const { client, say, realtime } = await live(<Notifier />);
+        await vi.waitFor(() => expect(client.getQueryData(latestBackupsQuery.queryKey)).toBeDefined());
+        await settle();
 
         say({ type: 'snapshot', topic: 'metrics.live', data: { latest: diskSample(100, 40) } });
         say({ type: 'event', topic: 'metrics.live', data: diskSample(105, 9.5) });
