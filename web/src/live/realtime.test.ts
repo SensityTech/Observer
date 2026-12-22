@@ -209,6 +209,27 @@ describe('Realtime', () => {
         ]);
     });
 
+    it('should start a topic over for who follows it once events came after its snapshot', async () => {
+        const { live, last } = setup();
+        live.start();
+        await after(0);
+        last().hello();
+        live.watch('audit', {});
+        last().receive({ type: 'snapshot', topic: 'audit', data: { latestId: 41 } });
+        last().receive({ type: 'event', topic: 'audit', data: auditEntry(42) });
+
+        const later = vi.fn();
+        live.watch('audit', { snapshot: later });
+        expect(later).not.toHaveBeenCalled();
+        expect(last().sent).toEqual([
+            { type: 'sub', topic: 'audit' },
+            { type: 'sub', topic: 'audit' },
+        ]);
+
+        last().receive({ type: 'snapshot', topic: 'audit', data: { latestId: 42 } });
+        expect(later).toHaveBeenCalledExactlyOnceWith({ latestId: 42 });
+    });
+
     it('should ignore every message the contract does not describe', async () => {
         const { live, last } = setup();
         const snapshot = vi.fn();

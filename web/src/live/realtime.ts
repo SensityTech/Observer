@@ -81,6 +81,8 @@ export class Realtime {
     readonly #watchers = new Map<Topic, Set<Handlers>>();
     /** The last snapshot of each topic followed, for a component that starts watching later. */
     readonly #snapshots = new Map<Topic, unknown>();
+    /** The topics an event moved since their snapshot, which no longer says how things stand. */
+    readonly #moved = new Set<Topic>();
     #state: LinkState = 'offline';
     #running = false;
     #socket: Socket | null = null;
@@ -147,10 +149,12 @@ export class Realtime {
                 this.#follow(topic);
             }
         } else {
-            if (this.#snapshots.has(topic)) {
+            watchers.add(watcher);
+            if (this.#moved.has(topic)) {
+                this.#follow(topic);
+            } else if (this.#snapshots.has(topic)) {
                 watcher.snapshot?.(this.#snapshots.get(topic));
             }
-            watchers.add(watcher);
         }
 
         const followed = watchers;
@@ -158,7 +162,7 @@ export class Realtime {
             followed.delete(watcher);
             if (followed.size === 0 && this.#watchers.get(topic) === followed) {
                 this.#watchers.delete(topic);
-                this.#snapshots.delete(topic);
+                this.#forget(topic);
                 if (this.#live) {
                     this.#send({ type: 'unsub', topic });
                 }
@@ -214,9 +218,11 @@ export class Realtime {
                 break;
             case 'snapshot':
                 this.#snapshots.set(message.topic, message.data);
+                this.#moved.delete(message.topic);
                 this.#each(message.topic, (watcher) => watcher.snapshot?.(message.data));
                 break;
             case 'event':
+                this.#moved.add(message.topic);
                 this.#each(message.topic, (watcher) => watcher.event?.(message.data));
                 break;
             case 'resync':
@@ -226,7 +232,7 @@ export class Realtime {
                 }
                 break;
             case 'unsubscribed':
-                this.#snapshots.delete(message.topic);
+                this.#forget(message.topic);
                 // A node gone is no refusal: its topics start over once it is back.
                 if (message.reason === 'nodeOffline') {
                     this.#each(message.topic, (watcher) => watcher.cleared?.());
@@ -324,6 +330,7 @@ export class Realtime {
     #forgetSnapshots() {
         const topics = [...this.#snapshots.keys()];
         this.#snapshots.clear();
+        this.#moved.clear();
         for (const topic of topics) {
             this.#each(topic, (watcher) => watcher.cleared?.());
         }
@@ -380,12 +387,17 @@ export class Realtime {
             if (OBSERVER_TOPICS.has(topic)) {
                 continue;
             }
-            this.#snapshots.delete(topic);
+            this.#forget(topic);
             if (this.#live) {
                 this.#follow(topic);
             }
         }
     };
+
+    #forget(topic: Topic) {
+        this.#snapshots.delete(topic);
+        this.#moved.delete(topic);
+    }
 
     #send(message: ClientMessage) {
         this.#socket?.send(JSON.stringify(message));
