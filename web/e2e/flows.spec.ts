@@ -258,19 +258,23 @@ test.describe.serial('Observer in a browser', () => {
         // The search reads the database, where the players' flush writes the label within a second.
         // Before its answer the list still shows every player, Ada under her label as she is online:
         // only the answer says the label was written.
-        const list = page.getByRole('region', { name: en.players.list.title, exact: true });
+        const main = page.getByRole('main');
+        const found = main
+            .getByRole('region', { name: en.players.list.found, exact: true })
+            .getByRole('link', { name: 'Mara Quinn', exact: true })
+            .first();
         await expect(async () => {
             await page.reload();
-            await list.getByRole('searchbox', { name: en.players.list.search }).fill('char-1234');
+            await main.getByRole('searchbox', { name: en.players.list.search }).fill('char-1234');
             const searched = page.waitForResponse((response) => response.url().includes('search=char-1234'));
-            await list.getByRole('button', { name: en.players.list.submit, exact: true }).click();
-            const found = (await (await searched).json()) as PlayerPage;
-            expect(found.players).toHaveLength(1);
-            await expect(list.getByRole('link', { name: 'Mara Quinn', exact: true }).first()).toBeVisible({
-                timeout: 2_000,
-            });
+            await main.getByRole('button', { name: en.players.list.submit, exact: true }).click();
+            const answer = (await (await searched).json()) as PlayerPage;
+            expect(answer.players).toHaveLength(1);
+            await expect(found).toBeVisible({ timeout: 2_000 });
         }).toPass({ timeout: 15_000 });
-        await mara.click();
+        // What a search finds is alone on the page: who plays now steps aside.
+        await expect(online).toHaveCount(0);
+        await found.click();
 
         await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada');
         const labels = page.getByRole('region', { name: en.players.profile.labels.title, exact: true });
