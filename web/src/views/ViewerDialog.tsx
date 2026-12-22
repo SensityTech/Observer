@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Maximize, Radio } from 'lucide-react';
+import { Maximize, Radio, RotateCw } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
@@ -24,6 +24,7 @@ const TONES = {
     refused: 'danger',
     lost: 'danger',
     unreachable: 'danger',
+    outdated: 'danger',
     browser: 'danger',
 } as const satisfies Record<ViewPhase, 'neutral' | 'success' | 'warning' | 'danger'>;
 
@@ -73,6 +74,15 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
                 return words.lost;
             case 'unreachable':
                 return words.unreachable;
+            case 'outdated':
+                return (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <span className="min-w-0 flex-1 basis-64">{words.outdated}</span>
+                        <Button size="sm" icon={RotateCw} onClick={() => window.location.reload()}>
+                            {t.common.reload}
+                        </Button>
+                    </div>
+                );
             case 'browser':
                 return words.browser;
             default:
@@ -147,7 +157,9 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
                         : format.timestamp(stream.until, { seconds: false })}
                 </Fact>
             </dl>
-            {others.length > 0 && <p className="text-meta text-ink-3">{words.watchedBy(others)}</p>}
+            {problem === null && others.length > 0 && (
+                <p className="text-meta text-ink-3">{words.watchedBy(others)}</p>
+            )}
             <p className="text-meta text-ink-3">{words.privacy(watched.name)}</p>
         </Dialog>
     );

@@ -61,6 +61,23 @@ describe('LiveKit settings', () => {
         await waitFor(() => expect(sent).toHaveLength(1));
         expect(sent[0]).toEqual({ url: 'wss://live.example.com', apiKey: 'APIkey', apiSecret: 'secret' });
         expect(await screen.findByText(words.turnedOn)).not.toBeNull();
+        expect(screen.getByRole('button', { name: en.common.reload })).not.toBeNull();
+    });
+
+    it('should ask to load the page again once the server has another address, not another key', async () => {
+        serve(STORED);
+        await openSettings('/settings/livekit');
+
+        fireEvent.change(await screen.findByLabelText(items.livekitKey.label), {
+            target: { value: 'APIother' },
+        });
+        save();
+        expect(await screen.findByText(words.saved)).not.toBeNull();
+        expect(screen.queryByRole('button', { name: en.common.reload })).toBeNull();
+
+        fireEvent.change(field(items.livekitUrl.label), { target: { value: 'wss://other.example.com' } });
+        save();
+        expect(await screen.findByRole('button', { name: en.common.reload })).not.toBeNull();
     });
 
     it('should keep the stored secret unless it is replaced', async () => {

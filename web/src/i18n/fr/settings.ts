@@ -890,6 +890,7 @@ export const settings = section('settings', {
         saved: 'Les réglages LiveKit ont été enregistrés. Le serveur a accepté la clé.',
         turnedOn:
             'Le serveur LiveKit est configuré\u00a0: les vues des joueurs peuvent commencer une fois activées.',
+        reload: 'Rechargez cette page avant d’y regarder un joueur\u00a0: une page ne peut se connecter qu’au serveur LiveKit configuré à son chargement.',
         discarded: 'Vos changements ont été abandonnés.',
         secretName: 'secret de l’API',
         steps: {

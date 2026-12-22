@@ -46,8 +46,16 @@ vi.mock('livekit-client', () => {
         }
     }
     return {
+        DisconnectReason: { PARTICIPANT_REMOVED: 4, ROOM_DELETED: 5 },
         Room,
-        RoomEvent: { TrackSubscribed: 'trackSubscribed', TrackUnsubscribed: 'trackUnsubscribed' },
+        RoomEvent: {
+            TrackSubscribed: 'trackSubscribed',
+            TrackUnsubscribed: 'trackUnsubscribed',
+            SignalReconnecting: 'signalReconnecting',
+            Reconnecting: 'reconnecting',
+            Reconnected: 'reconnected',
+            Disconnected: 'disconnected',
+        },
         Track: { Kind: { Video: 'video' } },
     };
 });
@@ -77,18 +85,19 @@ class FakeSocket extends EventTarget {
     }
 }
 
-/** A video track the room hands the dialog, whose receiver says what came. */
+/** A video track the room hands the dialog, whose receiver says what came, unless it is `still`. */
 const videoTrack = () => {
     let frames = 0;
     let bytes = 0;
     let at = 0;
-    return {
+    const track = {
         kind: 'video',
+        still: false,
         attach: vi.fn(),
         detach: vi.fn(),
         getReceiverStats: () => {
-            frames += 20;
-            bytes += 125_000;
+            frames += track.still ? 0 : 20;
+            bytes += track.still ? 0 : 125_000;
             at += 1000;
             return Promise.resolve({
                 type: 'video',
@@ -100,6 +109,7 @@ const videoTrack = () => {
             });
         },
     };
+    return track;
 };
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -192,13 +202,98 @@ describe('ViewerDialog', () => {
         expect(screen.getByText(en.views.frameRate(20))).toBeTruthy();
     });
 
-    it('says so when this browser cannot reach the LiveKit server', async () => {
+    it('says so when this browser cannot reach the LiveKit server, however live the game is there', async () => {
         livekit.unreachable = true;
         const socket = await open();
         socket?.say(HELLO);
         await settle();
+        expect(screen.getByText(en.views.unreachable)).toBeTruthy();
+
+        socket?.say({ type: 'state', state: 'live' });
+        expect(screen.getByText(en.views.unreachable)).toBeTruthy();
+        expect(screen.queryByText(en.views.states.live)).toBeNull();
+        expect(socket?.closed).toBe(true);
+    });
+
+    it('says so when LiveKit lets go of this browser during a view', async () => {
+        const socket = await open();
+        socket?.say(HELLO);
+        socket?.say({ type: 'state', state: 'live' });
+        await settle();
+        act(() => livekit.rooms[0]?.emit('disconnected'));
 
         expect(screen.getByText(en.views.unreachable)).toBeTruthy();
+        expect(socket?.closed).toBe(true);
+    });
+
+    it('calls no still picture live while LiveKit is out of reach, and takes the view up again after', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval'] });
+        const aSecond = async () => {
+            act(() => vi.advanceTimersByTime(1000));
+            await settle();
+        };
+        const socket = await open();
+        socket?.say(HELLO);
+        socket?.say({ type: 'state', state: 'live' });
+        await settle();
+        const room = livekit.rooms[0];
+        const track = videoTrack();
+        act(() => room?.emit('trackSubscribed', track));
+        await aSecond();
+
+        // Only the signal is lost: the picture still comes.
+        act(() => room?.emit('signalReconnecting'));
+        await aSecond();
+        expect(screen.getByText(en.views.states.live)).toBeTruthy();
+
+        track.still = true;
+        await aSecond();
+        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+        expect(screen.queryByText(en.views.states.live)).toBeNull();
+
+        track.still = false;
+        act(() => room?.emit('reconnected'));
+        await aSecond();
+        expect(screen.getByText(en.views.states.live)).toBeTruthy();
+
+        // Another room of the same name, once LiveKit itself started again: another track, counted anew.
+        act(() => room?.emit('reconnecting'));
+        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+        act(() => room?.emit('trackUnsubscribed', track));
+        act(() => room?.emit('reconnected'));
+        act(() => room?.emit('trackSubscribed', videoTrack()));
+        await aSecond();
+        await aSecond();
+        expect(screen.getByText(en.views.states.live)).toBeTruthy();
+        expect(screen.getByText(en.views.frameRate(20))).toBeTruthy();
+    });
+
+    it('leaves it to Observer to say why the view ended when it closes the room', async () => {
+        const socket = await open();
+        socket?.say(HELLO);
+        socket?.say({ type: 'state', state: 'live' });
+        await settle();
+        act(() => livekit.rooms[0]?.emit('disconnected', 5));
+        expect(screen.queryByText(en.views.unreachable)).toBeNull();
+
+        socket?.say({ type: 'ended', reason: 'left' });
+        expect(screen.getByText(en.views.ended.left('Ada'))).toBeTruthy();
+    });
+
+    it('asks to load the page again when it is the page that may not connect to the LiveKit server', async () => {
+        const socket = await open();
+        socket?.say(HELLO);
+        await settle();
+        const refused = new Event('securitypolicyviolation');
+        Object.assign(refused, { effectiveDirective: 'connect-src' });
+        act(() => {
+            document.dispatchEvent(refused);
+        });
+
+        expect(screen.getByText(en.views.outdated)).toBeTruthy();
+        expect(screen.getByRole('button', { name: en.common.reload })).toBeTruthy();
+        expect(livekit.rooms[0]?.left).toBe(true);
+        expect(socket?.closed).toBe(true);
     });
 
     it('says why a view could not begin, and why it ended', async () => {

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { RotateCw } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../api/client';
@@ -19,7 +20,8 @@ import { CategoryHead, CategoryLoading, SettingRow, SettingsGroup } from './Row'
 import type { SettingId } from './catalog';
 
 type Field = 'url' | 'apiKey' | 'apiSecret';
-type Outcome = { tone: 'success' | 'danger'; message: string };
+/** `moved` once the server has another address, which this page's policy does not know. */
+type Outcome = { tone: 'success' | 'danger'; message: string; moved?: boolean };
 
 /** The owner's LiveKit server, which the player views go through, and forgetting it. */
 export function LiveKitSettings() {
@@ -47,7 +49,23 @@ export function LiveKitSettings() {
             )}
             {settings.data !== undefined && (
                 <>
-                    {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
+                    {outcome !== null && (
+                        <Notice tone={outcome.tone}>
+                            {outcome.message}
+                            {outcome.moved === true && (
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                                    <span className="min-w-0 flex-1 basis-64">{words.reload}</span>
+                                    <Button
+                                        size="sm"
+                                        icon={RotateCw}
+                                        onClick={() => window.location.reload()}
+                                    >
+                                        {t.common.reload}
+                                    </Button>
+                                </div>
+                            )}
+                        </Notice>
+                    )}
                     <SettingsForm>
                         <LiveKitForm key={on ? 'on' : 'off'} stored={settings.data} onOutcome={setOutcome} />
                     </SettingsForm>
@@ -97,7 +115,11 @@ function LiveKitForm({
             client.setQueryData(livekitSettingsQuery.queryKey, saved);
             kept(sent, drafted(saved));
             void client.invalidateQueries({ queryKey: viewsStatusQuery.queryKey });
-            setOutcome({ tone: 'success', message: stored === null ? words.turnedOn : words.saved });
+            setOutcome({
+                tone: 'success',
+                message: stored === null ? words.turnedOn : words.saved,
+                moved: saved.url !== stored?.url,
+            });
         },
         onError: (error) => {
             if (error instanceof ApiError && error.code === 'invalid_livekit_settings') {

@@ -7,7 +7,17 @@ import type { PlayerViewEnd } from '../api/generated/PlayerViewEnd';
 import type { PlayerViewMessage } from '../api/generated/PlayerViewMessage';
 
 export type ViewPhase =
-    'connecting' | 'asking' | 'live' | 'stalled' | 'ended' | 'refused' | 'lost' | 'unreachable' | 'browser';
+    | 'connecting'
+    | 'asking'
+    | 'live'
+    | 'stalled'
+    | 'ended'
+    | 'refused'
+    | 'lost'
+    | 'unreachable'
+    /** The page's own policy forbids it the LiveKit server, which was set up or moved since it loaded. */
+    | 'outdated'
+    | 'browser';
 
 export type ViewStream = {
     phase: ViewPhase;
@@ -45,6 +55,8 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
     const [stream, setStream] = useState<ViewStream>(() =>
         canReceive() ? START : { ...START, phase: 'browser' },
     );
+    // Cut off from LiveKit for now, which Observer does not know: it goes on saying that the view is live.
+    const [cut, setCut] = useState(false);
 
     useEffect(() => {
         if (!canReceive()) {
@@ -54,28 +66,63 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         let room: Room | null = null;
         let track: RemoteVideoTrack | null = null;
         let gone = false;
-        // Ended or refused, the socket's close that follows is no lost connection.
+        // Ended, refused or out of LiveKit's reach: nothing said after that counts.
         let over = false;
         let last: { at: number; frames: number; bytes: number } | null = null;
+        // LiveKit's client tries to get back to its server, for up to a minute.
+        let retrying = false;
         const update = (change: Partial<ViewStream>) => setStream((current) => ({ ...current, ...change }));
 
-        const unreachable = () => {
-            if (!gone && !over) {
-                update({ phase: 'unreachable' });
+        // No picture can come: leaving at once spares the player's game from sending it.
+        const fail = (phase: 'unreachable' | 'outdated') => {
+            if (gone || over) {
+                return;
+            }
+            over = true;
+            socket?.close();
+            void room?.disconnect();
+            update({ phase });
+        };
+        const forbidden = ({ effectiveDirective }: SecurityPolicyViolationEvent) => {
+            if (effectiveDirective === 'connect-src') {
+                fail('outdated');
             }
         };
         // LiveKit's client loads with the first view, not with the panel.
         const join = async (url: string, token: string) => {
-            const { Room, RoomEvent, Track } = await import('livekit-client');
+            const { DisconnectReason, Room, RoomEvent, Track } = await import('livekit-client');
             if (gone) {
                 return;
             }
             const joined = new Room({ adaptiveStream: false, dynacast: false });
             room = joined;
+            document.addEventListener('securitypolicyviolation', forbidden);
+            joined.on(RoomEvent.Disconnected, (reason) => {
+                // Observer closed the room, or put this browser out of it: its own socket says why.
+                const byObserver =
+                    reason === DisconnectReason.ROOM_DELETED ||
+                    reason === DisconnectReason.PARTICIPANT_REMOVED;
+                if (!byObserver) {
+                    fail('unreachable');
+                }
+            });
+            // The picture may still come while only the signal is lost: the tally says whether it does.
+            joined.on(RoomEvent.SignalReconnecting, () => {
+                retrying = true;
+            });
+            joined.on(RoomEvent.Reconnecting, () => {
+                retrying = true;
+                setCut(true);
+            });
+            joined.on(RoomEvent.Reconnected, () => {
+                retrying = false;
+                setCut(false);
+            });
             joined.on(RoomEvent.TrackSubscribed, (subscribed: RemoteTrack) => {
                 if (subscribed.kind !== Track.Kind.Video || video.current === null) {
                     return;
                 }
+                last = null;
                 track = subscribed as RemoteVideoTrack;
                 track.attach(video.current);
             });
@@ -89,6 +136,9 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         };
 
         const message = (text: string) => {
+            if (over) {
+                return;
+            }
             let parsed: PlayerViewMessage;
             try {
                 parsed = JSON.parse(text) as PlayerViewMessage;
@@ -98,7 +148,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
             switch (parsed.type) {
                 case 'hello':
                     update({ until: parsed.until });
-                    join(parsed.livekit.url, parsed.livekit.token).catch(unreachable);
+                    join(parsed.livekit.url, parsed.livekit.token).catch(() => fail('unreachable'));
                     break;
                 case 'state':
                     update({ phase: parsed.state });
@@ -142,6 +192,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     update({ size });
                     return;
                 }
+                setCut(retrying && now.frames === before.frames);
                 const seconds = (now.at - before.at) / 1000;
                 update({
                     size,
@@ -183,11 +234,12 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         return () => {
             gone = true;
             window.clearInterval(tally);
+            document.removeEventListener('securitypolicyviolation', forbidden);
             socket?.close();
             track?.detach();
             void room?.disconnect();
         };
     }, [netId, video]);
 
-    return stream;
+    return cut && stream.phase === 'live' ? { ...stream, phase: 'connecting' } : stream;
 }

@@ -50,6 +50,8 @@ export const views = {
     lost: 'The connection to Observer was lost.',
     unreachable:
         'This browser could not reach the LiveKit server. Check its address in Settings, and that it answers from where you are.',
+    outdated:
+        'This page was loaded before the LiveKit server was set up or moved, and may not connect to it. Load it again, then watch.',
     browser:
         'This browser cannot show the view: it lacks WebRTC. A recent Chrome, Edge, Firefox or Safari has it.',
     watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,

@@ -5875,6 +5875,7 @@ export const en = {
             savedAt: (when: string) => `Saved ${when}`,
             saved: 'The LiveKit settings were saved. The server took the key.',
             turnedOn: 'The LiveKit server is set up: the player views can begin once they are on.',
+            reload: 'Load this page again before you watch a player from it: a page may only connect to the LiveKit server there was when it was loaded.',
             discarded: 'Your changes were discarded.',
             secretName: 'API secret',
             steps: {

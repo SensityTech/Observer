@@ -2351,12 +2351,13 @@ play it. Every 2 seconds, the page tells the resource over FXServer's HTTP port 
 runs, and Observer reads that through loopback. The picture itself goes through neither FXServer nor
 Observer.
 
-- **The LiveKit server** must be reached by the players' games and by the staff's browsers: behind a
-  name with a certificate, with its signal and media ports open, as LiveKit's self-hosting guide
-  shows. A `ws://` address works only on that host or your network, and a panel served over HTTPS
-  refuses it. A view takes about a megabit a second in from the player, and as much out to each
-  member of the staff who watches it. The panel's Content Security Policy lets it reach that address,
-  and no other host.
+- **The LiveKit server** must be reached by the players' games and by the staff's browsers: behind a name
+  with a certificate, with its signal and media ports open, as LiveKit's self-hosting guide shows. A
+  `ws://` address works only on that host or your network, and a panel served over HTTPS refuses it. A
+  view takes about a megabit a second in from the player, and as much out to each member of the staff who
+  watches it. The panel's Content Security Policy lets it reach that address, and no other host: a page
+  of the panel left open while the address is set or changed must be loaded again before it can watch,
+  and says so.
 - **One room for each view,** named `observer-` and 24 hexadecimal digits. The player's game joins it
   as `player-<id>` and may only publish; each member of the staff joins as `staff-<n>`, hidden, and
   may only watch. Observer closes the room when the view ends, and puts out a member of the staff who

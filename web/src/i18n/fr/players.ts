@@ -366,6 +366,8 @@ export const views = section('views', {
     lost: 'La connexion à Observer a été perdue.',
     unreachable:
         'Ce navigateur n’a pas pu joindre le serveur LiveKit. Vérifiez son adresse dans les réglages, et qu’il répond depuis l’endroit où vous êtes.',
+    outdated:
+        'Cette page a été chargée avant que le serveur LiveKit soit configuré ou déplacé, et ne peut pas s’y connecter. Rechargez-la, puis regardez de nouveau.',
     browser:
         'Ce navigateur ne peut pas afficher la vue\u00a0: il n’a pas WebRTC. Un Chrome, Edge, Firefox ou Safari récent l’a.',
     watchedBy: (names) => `Regardée en ce moment par ${list(names)}.`,
