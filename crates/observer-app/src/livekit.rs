@@ -40,7 +40,7 @@ const MAX_SECRET_BYTES: usize = 256;
 
 /// Who joins a view's room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
+pub(crate) enum Role {
     /// The watched player's game, which publishes its view and receives nothing.
     Publisher,
     /// A member of the staff, who receives the view, publishes nothing, and is seen by no one.
@@ -48,11 +48,34 @@ pub enum Role {
 }
 
 /// The server with its secret, as the tokens and the room API need it.
-#[derive(Clone)]
+#[derive(Debug)]
 struct Credentials {
     url: String,
     api_key: String,
     secret: Secret,
+}
+
+/// A view's room, with the server it was opened on: the owner may save another one, or forget it,
+/// while the view goes on.
+#[derive(Debug, Clone)]
+pub(crate) struct Room {
+    pub name: String,
+    server: Arc<Credentials>,
+}
+
+#[cfg(test)]
+impl Room {
+    /// On a server that no one reaches.
+    pub(crate) fn nowhere(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            server: Arc::new(Credentials {
+                url: "wss://live.example.com".to_owned(),
+                api_key: "key".to_owned(),
+                secret: Secret::new("secret"),
+            }),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -191,18 +214,24 @@ impl LiveKit {
         Ok(())
     }
 
+    /// The room `name` on the server in force, which opens it as the first one joins.
+    pub(crate) async fn room(&self, name: String) -> Result<Room, Error> {
+        let server = self.credentials().await?.ok_or(ErrorCode::LivekitNotConfigured)?;
+        Ok(Room { name, server })
+    }
+
     /// A token for `identity` to join `room` as `role`, and where.
-    pub async fn join(
+    pub(crate) async fn join(
         &self,
-        room: &str,
+        room: &Room,
         identity: &str,
         name: Option<&str>,
         role: Role,
-    ) -> Result<LiveKitJoin, Error> {
-        let credentials = self.credentials().await?.ok_or(ErrorCode::LivekitNotConfigured)?;
+    ) -> LiveKitJoin {
+        let credentials = self.server_of(room).await;
         let grant = match role {
-            Role::Publisher => VideoGrant::publisher(room),
-            Role::Viewer => VideoGrant::viewer(room),
+            Role::Publisher => VideoGrant::publisher(&room.name),
+            Role::Viewer => VideoGrant::viewer(&room.name),
         };
         let claims = Claims::new(
             &credentials.api_key,
@@ -211,21 +240,19 @@ impl LiveKit {
             self.inner.clock.now(),
             TOKEN_FOR,
         );
-        Ok(LiveKitJoin {
+        LiveKitJoin {
             url: credentials.url.clone(),
             token: token::sign(&claims, grant, &credentials.secret),
-        })
+        }
     }
 
     /// Closes `room`, which puts everyone out of it, off the caller.
-    pub fn close(&self, room: String) {
+    pub(crate) fn close(&self, room: Room) {
         let livekit = self.clone();
         self.spawn(async move {
-            let Some(credentials) = livekit.credentials().await.ok().flatten() else {
-                return;
-            };
+            let credentials = livekit.server_of(&room).await;
             let admin = livekit.admin(&credentials, VideoGrant::create());
-            if let Err(failure) = livekit.inner.rooms.delete(&credentials, admin, &room).await {
+            if let Err(failure) = livekit.inner.rooms.delete(&credentials, admin, &room.name).await {
                 warn!(
                     reason = failure.reason(),
                     "LiveKit did not close a player view's room"
@@ -235,17 +262,15 @@ impl LiveKit {
     }
 
     /// Puts `identity` out of `room`, off the caller.
-    pub fn put_out(&self, room: String, identity: String) {
+    pub(crate) fn put_out(&self, room: Room, identity: String) {
         let livekit = self.clone();
         self.spawn(async move {
-            let Some(credentials) = livekit.credentials().await.ok().flatten() else {
-                return;
-            };
-            let admin = livekit.admin(&credentials, VideoGrant::admin(&room));
+            let credentials = livekit.server_of(&room).await;
+            let admin = livekit.admin(&credentials, VideoGrant::admin(&room.name));
             if let Err(failure) = livekit
                 .inner
                 .rooms
-                .remove(&credentials, admin, &room, &identity)
+                .remove(&credentials, admin, &room.name, &identity)
                 .await
             {
                 warn!(
@@ -268,20 +293,31 @@ impl LiveKit {
         }
     }
 
-    async fn credentials(&self) -> Result<Option<Credentials>, Error> {
+    async fn credentials(&self) -> Result<Option<Arc<Credentials>>, Error> {
         self.inner
             .db
             .read(|conn| {
                 let Some(row) = store::get(conn)? else {
                     return Ok(None);
                 };
-                Ok(store::secret(conn)?.map(|secret| Credentials {
-                    url: row.url,
-                    api_key: row.api_key,
-                    secret,
+                Ok(store::secret(conn)?.map(|secret| {
+                    Arc::new(Credentials {
+                        url: row.url,
+                        api_key: row.api_key,
+                        secret,
+                    })
                 }))
             })
             .await
+    }
+
+    /// What `room`'s server takes: the key saved last for that server, or the one the room was
+    /// opened with once the owner has another server, or none.
+    async fn server_of(&self, room: &Room) -> Arc<Credentials> {
+        match self.credentials().await {
+            Ok(Some(saved)) if saved.url == room.server.url => saved,
+            _ => Arc::clone(&room.server),
+        }
     }
 
     fn admin(&self, credentials: &Credentials, grant: VideoGrant<'_>) -> String {

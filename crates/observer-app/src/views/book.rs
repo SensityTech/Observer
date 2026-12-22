@@ -15,6 +15,7 @@ use tokio::sync::broadcast;
 use tokio::time::Instant;
 
 use crate::Caller;
+use crate::livekit::Room;
 
 /// Live without word from the game for this long, a view is stalled: it says so every two seconds.
 pub(crate) const STALL_AFTER: Duration = Duration::from_secs(5);
@@ -33,10 +34,10 @@ pub(crate) struct Player {
     pub license: Option<String>,
 }
 
-/// What a new view is drawn with: its id, which names its room, the token the game reports
+/// What a new view is drawn with: its room, whose name is the view's, the token the game reports
 /// under, and how the game publishes.
 pub(crate) struct Fresh {
-    pub id: String,
+    pub room: Room,
     pub token: String,
     pub publish: Publish,
 }
@@ -48,7 +49,7 @@ struct Watcher {
 }
 
 struct View {
-    id: String,
+    room: Room,
     token: String,
     publish: Publish,
     player: Player,
@@ -115,7 +116,7 @@ impl View {
 pub(crate) struct Joined {
     pub viewer: u64,
     /// The view's room, and the viewer's name in it.
-    pub room: String,
+    pub room: Room,
     pub identity: String,
     pub net_id: u32,
     pub name: Option<String>,
@@ -132,7 +133,7 @@ pub(crate) struct Left {
     pub seconds: u64,
     /// Why the view ended for them, or `None` when they closed it.
     pub reason: Option<PlayerViewEnd>,
-    pub room: String,
+    pub room: Room,
     pub identity: String,
 }
 
@@ -141,7 +142,7 @@ pub(crate) struct Book {
     views: Vec<View>,
     next_viewer: u64,
     /// The rooms of the views that ended or went since they were last taken.
-    closing: Vec<String>,
+    closing: Vec<Room>,
 }
 
 /// A viewer's name in the room: no one sees it but LiveKit.
@@ -193,7 +194,7 @@ impl Book {
             }
             let length = SignedDuration::try_from(LENGTH).unwrap_or(SignedDuration::MAX);
             self.views.push(View {
-                id: fresh.id,
+                room: fresh.room,
                 token: fresh.token,
                 publish: fresh.publish,
                 player,
@@ -225,7 +226,7 @@ impl Book {
         view.send(PlayerViewMessage::Viewers { count });
         Ok(Joined {
             viewer,
-            room: view.id.clone(),
+            room: view.room.clone(),
             identity: identity(viewer),
             net_id: view.player.net_id,
             name: view.player.name.clone(),
@@ -258,7 +259,7 @@ impl Book {
             player: view.player.clone(),
             seconds: now.saturating_duration_since(watcher.since).as_secs(),
             reason: view.ended,
-            room: view.id.clone(),
+            room: view.room.clone(),
             identity: identity(watcher.id),
         })
     }
@@ -298,7 +299,7 @@ impl Book {
             view.generation = Some(generation);
             let left = LENGTH.saturating_sub(now.saturating_duration_since(view.started));
             asks.push(ViewAsk {
-                view: view.id.clone(),
+                view: view.room.name.clone(),
                 player: view.player.net_id,
                 license: view.player.license.clone(),
                 token: view.token.clone(),
@@ -319,7 +320,7 @@ impl Book {
             if let Some(view) = self
                 .views
                 .iter_mut()
-                .find(|view| view.id == feed.view && view.ended.is_none())
+                .find(|view| view.room.name == feed.view && view.ended.is_none())
             {
                 view.take(feed, now);
             }
@@ -356,14 +357,14 @@ impl Book {
                 _ => true,
             };
             if !kept && !view.closed {
-                closing.push(view.id.clone());
+                closing.push(view.room.clone());
             }
             kept
         });
     }
 
     /// The rooms to close since the last call: those of the views that ended or went.
-    pub(crate) fn take_closing(&mut self) -> Vec<String> {
+    pub(crate) fn take_closing(&mut self) -> Vec<Room> {
         std::mem::take(&mut self.closing)
     }
 
@@ -371,7 +372,7 @@ impl Book {
         for view in &mut self.views {
             if view.ended.is_some() && !view.closed {
                 view.closed = true;
-                self.closing.push(view.id.clone());
+                self.closing.push(view.room.clone());
             }
         }
     }

@@ -35,7 +35,7 @@ use tracing::warn;
 
 use self::book::{Book, Fresh, Left, Player};
 use crate::audit::Record;
-use crate::livekit::{LiveKit, Role};
+use crate::livekit::{LiveKit, Role, Room};
 use crate::secrets::{hex, random};
 use crate::{Bans, Caller, Clock, Error, Features, Recordings, Supervision};
 
@@ -160,7 +160,10 @@ impl Views {
             license: player.license,
         };
         // A room of its own for each view: what was said in one never reaches the next.
-        let room = format!("observer-{}", hex(&random::<12>()?));
+        let room = inner
+            .livekit
+            .room(format!("observer-{}", hex(&random::<12>()?)))
+            .await?;
         let publisher = inner
             .livekit
             .join(
@@ -169,9 +172,9 @@ impl Views {
                 player.name.as_deref(),
                 Role::Publisher,
             )
-            .await?;
+            .await;
         let fresh = Fresh {
-            id: room,
+            room,
             token: hex(&random::<16>()?),
             publish: Publish {
                 url: publisher.url,
@@ -190,7 +193,7 @@ impl Views {
             self.relay_from(&mut shared);
             joined
         };
-        let livekit = match inner
+        let livekit = inner
             .livekit
             .join(
                 &joined.room,
@@ -198,15 +201,7 @@ impl Views {
                 Some(&caller.username),
                 Role::Viewer,
             )
-            .await
-        {
-            Ok(livekit) => livekit,
-            Err(error) => {
-                // Not yet audited as begun: the viewer goes without a word.
-                inner.shared().book.leave(joined.viewer, Instant::now());
-                return Err(error);
-            }
-        };
+            .await;
         let viewer = Viewer {
             hello: PlayerViewMessage::Hello {
                 net_id: joined.net_id,
@@ -392,7 +387,7 @@ impl Inner {
         }
     }
 
-    fn close_rooms(&self, rooms: Vec<String>) {
+    fn close_rooms(&self, rooms: Vec<Room>) {
         for room in rooms {
             self.livekit.close(room);
         }

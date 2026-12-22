@@ -37,7 +37,7 @@ fn player(net_id: u32) -> Player {
 
 fn fresh(id: &str) -> Fresh {
     Fresh {
-        id: id.to_owned(),
+        room: Room::nowhere(id),
         token: "t".repeat(32),
         publish: Publish {
             url: "wss://live.example.com".to_owned(),
@@ -66,6 +66,11 @@ fn feed(view: &str, state: FeedState, alive: bool) -> Feed {
     }
 }
 
+/// The names of the rooms to close since the last call.
+fn closing(book: &mut Book) -> Vec<String> {
+    book.take_closing().into_iter().map(|room| room.name).collect()
+}
+
 fn drain(joined: &mut Joined) -> Vec<PlayerViewMessage> {
     let mut messages = Vec::new();
     while let Ok(message) = joined.feed.try_recv() {
@@ -85,7 +90,7 @@ fn a_second_viewer_joins_the_view_under_way_rather_than_asking_the_game_again() 
     assert_eq!(asks.len(), 1);
     assert_eq!(asks[0].publish.token, "publisher of view4");
     assert_eq!(second.backlog[1], PlayerViewMessage::Viewers { count: 2 });
-    assert_eq!((first.room.as_str(), second.room.as_str()), ("view4", "view4"));
+    assert_eq!((&*first.room.name, &*second.room.name), ("view4", "view4"));
     assert_ne!(
         first.identity, second.identity,
         "each viewer has a name of their own in the room"
@@ -177,7 +182,7 @@ fn a_view_stalls_without_word_from_its_game_and_ends_when_the_game_never_answers
         reason: PlayerViewEnd::NoAnswer
     }));
     assert_eq!(book.asks(1, start + ANSWER_WITHIN).len(), 1);
-    assert_eq!(book.take_closing(), ["view1"], "the silent view's room closes");
+    assert_eq!(closing(&mut book), ["view1"], "the silent view's room closes");
 }
 
 #[test]
@@ -200,7 +205,7 @@ fn a_view_ends_at_its_longest_length() {
         reason: PlayerViewEnd::TimeUp
     }));
     assert_eq!(book.asks(1, start + LENGTH), []);
-    assert_eq!(book.take_closing(), ["view1"]);
+    assert_eq!(closing(&mut book), ["view1"]);
 }
 
 #[test]
@@ -220,11 +225,11 @@ fn the_end_the_game_reports_reaches_every_viewer_and_their_audit() {
     assert_eq!(left.reason, Some(PlayerViewEnd::Left));
     assert_eq!(left.seconds, 42);
     assert_eq!(left.caller.username, "ada");
-    assert_eq!((left.room.as_str(), left.identity), ("view4", joined.identity));
+    assert_eq!((&*left.room.name, left.identity), ("view4", joined.identity));
     book.tick(now + Duration::from_secs(42));
     assert!(book.is_empty());
     assert_eq!(
-        book.take_closing(),
+        closing(&mut book),
         ["view4"],
         "closed once, though it ended then went"
     );
@@ -242,11 +247,11 @@ fn a_view_nobody_watches_lingers_then_goes_with_its_room() {
     assert_eq!(book.asks(1, now).len(), 1);
     let back = join(&mut book, 4, "ada", now + LINGER - Duration::from_millis(1));
     assert_eq!(back.backlog.len(), 2);
-    assert_eq!(book.take_closing(), Vec::<String>::new());
+    assert_eq!(closing(&mut book), Vec::<String>::new());
     book.leave(back.viewer, now + LINGER);
     book.tick(now + LINGER * 2);
     assert!(book.is_empty());
-    assert_eq!(book.take_closing(), ["view4"]);
+    assert_eq!(closing(&mut book), ["view4"]);
 }
 
 #[test]
@@ -281,11 +286,11 @@ fn a_view_sent_to_the_livekit_server_of_before_gives_way_to_a_new_one() {
     assert!(drain(&mut first).contains(&PlayerViewMessage::Ended {
         reason: PlayerViewEnd::LivekitChanged
     }));
-    assert_eq!(second.room, "next");
+    assert_eq!(second.room.name, "next");
     let asks = book.asks(1, now);
     assert_eq!(asks.len(), 1);
     assert_eq!(asks[0].publish.url, "wss://other.example.com");
-    assert_eq!(book.take_closing(), ["view4"]);
+    assert_eq!(closing(&mut book), ["view4"]);
 }
 
 #[test]
@@ -307,5 +312,5 @@ fn a_server_id_another_player_holds_now_starts_a_view_of_its_own() {
     assert_eq!(asks.len(), 1);
     assert_eq!(asks[0].view, "next");
     assert_eq!(asks[0].license.as_deref(), Some("license:other"));
-    assert_eq!(book.take_closing(), ["view4"]);
+    assert_eq!(closing(&mut book), ["view4"]);
 }

@@ -257,22 +257,17 @@ async fn a_join_is_signed_for_its_room_and_closing_or_putting_out_calls_the_room
     let caller = lab.caller(&owner).await;
     let fake = FakeLiveKit::start().await;
     let livekit = LiveKit::new(lab.db.clone(), lab.clock.clone()).unwrap();
-    let missing = livekit
-        .join("view1", "player-7", None, Role::Publisher)
-        .await
-        .unwrap_err();
+    let missing = livekit.room("view1".to_owned()).await.unwrap_err();
     assert_eq!(missing.code(), Some(ErrorCode::LivekitNotConfigured));
     livekit
         .save_settings(&caller, request(&fake.url(), Some(SERVER_SECRET), None))
         .await
         .unwrap();
 
-    let join = livekit
-        .join("view1", "player-7", None, Role::Publisher)
-        .await
-        .unwrap();
-    livekit.close("view1".to_owned());
-    livekit.put_out("view1".to_owned(), "staff-1".to_owned());
+    let room = livekit.room("view1".to_owned()).await.unwrap();
+    let join = livekit.join(&room, "player-7", None, Role::Publisher).await;
+    livekit.close(room.clone());
+    livekit.put_out(room, "staff-1".to_owned());
     livekit.close_all().await;
 
     assert_eq!(join.url, fake.url());
@@ -285,4 +280,61 @@ async fn a_join_is_signed_for_its_room_and_closing_or_putting_out_calls_the_room
     assert_eq!(remove.2["identity"], "staff-1");
     assert_eq!(remove.1["video"]["roomAdmin"], true);
     assert_eq!(remove.1["video"]["room"], "view1");
+}
+
+#[tokio::test]
+async fn a_room_stays_on_the_server_it_was_opened_on_once_the_owner_has_another_or_none() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let caller = lab.caller(&owner).await;
+    let first = FakeLiveKit::start().await;
+    let second = FakeLiveKit::start().await;
+    let livekit = LiveKit::new(lab.db.clone(), lab.clock.clone()).unwrap();
+    let saved = livekit
+        .save_settings(&caller, request(&first.url(), Some(SERVER_SECRET), None))
+        .await
+        .unwrap();
+    let room = livekit.room("view1".to_owned()).await.unwrap();
+
+    livekit
+        .save_settings(&caller, request(&second.url(), None, Some(saved.version)))
+        .await
+        .unwrap();
+    let join = livekit.join(&room, "staff-1", None, Role::Viewer).await;
+    livekit.put_out(room.clone(), "staff-1".to_owned());
+    livekit.close_all().await;
+    livekit.remove_settings(&caller).await.unwrap();
+    livekit.close(room);
+    livekit.close_all().await;
+
+    let asked = |fake: &FakeLiveKit| -> Vec<String> { fake.calls().into_iter().map(|call| call.0).collect() };
+    assert_eq!(join.url, first.url());
+    assert_eq!(asked(&first), ["ListRooms", "RemoveParticipant", "DeleteRoom"]);
+    assert_eq!(asked(&second), ["ListRooms"]);
+}
+
+#[tokio::test]
+async fn a_room_is_closed_with_the_key_saved_last_for_its_server() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let caller = lab.caller(&owner).await;
+    let fake = FakeLiveKit::start().await;
+    let livekit = LiveKit::new(lab.db.clone(), lab.clock.clone()).unwrap();
+    let saved = livekit
+        .save_settings(&caller, request(&fake.url(), Some(SERVER_SECRET), None))
+        .await
+        .unwrap();
+    let room = livekit.room("view1".to_owned()).await.unwrap();
+    let renewed = LiveKitSettingsRequest {
+        api_key: "APIrenewed".to_owned(),
+        ..request(&fake.url(), Some(SERVER_SECRET), Some(saved.version))
+    };
+    livekit.save_settings(&caller, renewed).await.unwrap();
+
+    livekit.close(room);
+    livekit.close_all().await;
+
+    let calls = fake.calls();
+    let delete = calls.iter().find(|call| call.0 == "DeleteRoom").unwrap();
+    assert_eq!(delete.1["iss"], "APIrenewed");
 }
