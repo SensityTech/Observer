@@ -410,10 +410,15 @@ impl Players {
             return Ok(HashMap::new());
         }
         let server = self.server();
-        let found = self
+        let (found, mut labels) = self
             .inner
             .db
-            .read(move |conn| stored::by_pseudonym(conn, &server, &pseudonyms))
+            .read(move |conn| -> Result<_, StoreError> {
+                let found = stored::by_pseudonym(conn, &server, &pseudonyms)?;
+                let ids: Vec<i64> = found.values().map(|carrier| carrier.id).collect();
+                let labels = stored::latest_labels(conn, &ids)?;
+                Ok((found, labels))
+            })
             .await?;
         Ok(found
             .into_iter()
@@ -424,6 +429,7 @@ impl Players {
                         id: carrier.id,
                         license: carrier.license,
                         name: (!carrier.name.is_empty()).then_some(carrier.name),
+                        label: labels.remove(&carrier.id),
                     },
                 )
             })

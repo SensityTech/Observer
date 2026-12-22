@@ -415,3 +415,28 @@ fn the_forgotten_file_reads_back_what_was_written_and_skips_what_it_cannot_read(
     assert_eq!(read_forgotten(&file).unwrap(), [([1; 16], at), ([2; 16], at)]);
     assert_eq!(read_forgotten(&dir.path().join("none")).unwrap(), []);
 }
+
+#[tokio::test]
+async fn a_departure_names_its_player_by_the_last_label_the_resources_gave() {
+    let lab = Lab::new().await;
+    lab.left_open().await;
+    let (players, _task) = lab.players().await;
+    let label = |name: &str| PlayerLabel::clean(Some(name), Some("104"), Some("esx_identity")).unwrap();
+    let unnamed = players.identities(vec![[7; 16]]).await.unwrap()[&[7; 16]].clone();
+    for (hour, name) in [(9, "Ada Benali"), (10, "Ada Kovač")] {
+        let at = format!("2026-10-31T{hour:02}:00:00Z").parse().unwrap();
+        let label = label(name);
+        lab.db
+            .write(move |tx| stored::record_label(tx, "default", ADA, &label, at))
+            .await
+            .unwrap();
+    }
+
+    let named = players.identities(vec![[7; 16]]).await.unwrap()[&[7; 16]].clone();
+
+    assert_eq!((unnamed.name.as_deref(), unnamed.label), (Some("Ada"), None));
+    assert_eq!(
+        (named.name.as_deref(), named.label),
+        (Some("Ada"), Some(label("Ada Kovač")))
+    );
+}

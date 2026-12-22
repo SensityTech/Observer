@@ -48,6 +48,13 @@ export const playerBansQuery = (player: number) =>
         queryFn: ({ signal }) => getJson<Ban[]>(serverPath(`/players/${player}/bans`), signal),
     });
 
+/** The latest bans that hold: out of them the column tells who just left and is banned. */
+export const latestBansQuery = queryOptions({
+    queryKey: ['bans', 'latest'],
+    queryFn: ({ signal }) => getJson<BanPage>(PATH(), signal),
+    refetchInterval: 30_000,
+});
+
 export const banPlayer = (request: BanRequest) => send<Ban>('POST', PATH(), request);
 
 export const editBan = (code: string, request: BanEditRequest) =>

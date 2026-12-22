@@ -45,6 +45,8 @@ export type PlayerActions = {
     openProfile: (player: NamedPlayer) => MenuItem[];
     /** Both, for a row that leads to the profile already: nothing when there is no action to take. */
     menuFor: (player: NamedPlayer) => MenuItem[];
+    /** The ban alone, for who may ban. */
+    ban: ((player: NonNullable<BanTarget['player']>) => void) | null;
     dialog: ReactNode;
 };
 
@@ -63,6 +65,9 @@ export function usePlayerActions(): PlayerActions {
     const online = useQuery({ ...onlineQuery, enabled: allows(me, Permission.PlayersView) });
     const [acting, setActing] = useState<Acting | null>(null);
     const close = () => setActing(null);
+    const ban: PlayerActions['ban'] = allows(me, Permission.PlayersBan)
+        ? (player) => setActing({ action: 'ban', target: { player } })
+        : null;
 
     const actionsFor = ({ name, license: known, profile, netId: shown }: NamedPlayer): PlayerAction[] => {
         const session = online.data?.players.find((each) =>
@@ -111,14 +116,13 @@ export function usePlayerActions(): PlayerActions {
                 onSelect: () => setActing({ action: 'kick', target }),
             });
         }
-        if (profile !== null && allows(me, Permission.PlayersBan)) {
-            const player = { id: profile, name, license: license ?? '', online: netId !== undefined };
+        if (profile !== null && ban !== null) {
             items.push({
                 id: 'ban',
                 label: t.moderation.ban,
                 icon: Ban,
                 danger: true,
-                onSelect: () => setActing({ action: 'ban', target: { player } }),
+                onSelect: () => ban({ id: profile, name, license, online: netId !== undefined }),
             });
         }
         return items;
@@ -142,6 +146,7 @@ export function usePlayerActions(): PlayerActions {
         actionsFor,
         openProfile,
         menuFor,
+        ban,
         // Under the page: a card or a table cell would pass its alignment and sizes on to the dialog.
         dialog: createPortal(
             <>

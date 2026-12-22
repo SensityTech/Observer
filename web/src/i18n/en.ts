@@ -127,6 +127,7 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
+import type { Leaving } from '../players/departures';
 import type { Standing } from '../schedule/plan';
 import type { WordKind } from '../console/complete';
 import type { NotifyEvent, NotifyKind } from '../notify/events';
@@ -782,6 +783,19 @@ export const en = {
             `${name}, ID ${id}, connected for ${time}, ping ${ping}`,
         joined: (name: string, ago: string) => `${name} joined · ${ago} ago`,
         someone: (id: number) => `Player ${id}`,
+        left: {
+            title: 'Just left',
+            count: (players: string) => `${players} in 30 min`,
+            how: {
+                quit: (ago: string) => `quit ${ago} ago`,
+                kick: (ago: string) => `kicked ${ago} ago`,
+                timeout: (ago: string) => `timed out ${ago} ago`,
+                crash: (ago: string) => `crashed ${ago} ago`,
+                security: (ago: string) => `dropped for security ${ago} ago`,
+                unknown: (ago: string) => `left ${ago} ago, reason unknown`,
+            } satisfies Record<Leaving, (ago: string) => string>,
+            reason: (how: string, reason: string) => `${how} · ${reason}`,
+        },
     },
     account: {
         menu: (username: string) => `Account menu for ${username}`,

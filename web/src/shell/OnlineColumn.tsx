@@ -21,19 +21,20 @@ import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { buttonVariants } from '../components/Button';
 import { inputClass } from '../components/Field';
-import type { MenuItem } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { Sparkline } from '../components/Sparkline';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useFolded } from '../lib/useFolded';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { secondsSince, useNow } from '../lib/useNow';
 import { useMarks } from '../recordings/marks';
-import { PlayerMenu, usePlayerActions, type NamedPlayer } from '../players/actions';
+import { PlayerMenu, usePlayerActions, type PlayerActions } from '../players/actions';
 import { nameOf } from '../players/words';
 import { useServerStatus } from '../server/context';
 import { WatchButton } from '../views/WatchButton';
+import { Departures } from './Departures';
 
 /** Where the column's folding is kept, per browser. */
 export const COLUMN_KEY = 'observer.playersColumn';
@@ -59,39 +60,22 @@ const overlaid = () =>
     });
 const SORTS = ['name', 'id', 'time', 'ping'] as const satisfies readonly Sort[];
 
-const readFolded = () => {
-    try {
-        return localStorage.getItem(COLUMN_KEY) === 'folded';
-    } catch {
-        return false;
-    }
-};
-
-const saveFolded = (folded: boolean) => {
-    try {
-        if (folded) {
-            localStorage.setItem(COLUMN_KEY, 'folded');
-        } else {
-            localStorage.removeItem(COLUMN_KEY);
-        }
-    } catch {
-        // Storage blocked: the choice lasts for this page only.
-    }
-};
-
 const hex = (licence: string) => licence.replace(/^license:/, '');
 
 /**
  * A search matches a name or a label's name in part, a server ID or a label's ID whole, or the start
  * of a licence, with or without its prefix, as the lists show its first digits.
  */
-export const matches = (player: OnlinePlayer, search: string) => {
+export const matches = (
+    player: Pick<OnlinePlayer, 'name' | 'label' | 'license'> & { netId?: number },
+    search: string,
+) => {
     const text = search.trim().toLowerCase();
     if (text === '') {
         return true;
     }
     return (
-        String(player.netId) === text ||
+        (player.netId !== undefined && String(player.netId) === text) ||
         (player.name ?? '').toLowerCase().includes(text) ||
         (player.label?.name ?? '').toLowerCase().includes(text) ||
         player.label?.id?.toLowerCase() === text ||
@@ -159,18 +143,13 @@ export function OnlineColumn({
     const { t, format } = useI18n();
     const wide = useMedia(COLUMN_WIDE);
     const phone = useMedia(PHONE);
-    const [folded, setFolded] = useState(readFolded);
+    const [folded, fold] = useFolded(COLUMN_KEY);
     const { count, max, off } = useCount();
     const docked = wide && !folded;
     const close = useRef<HTMLButtonElement>(null);
     const opener = useRef<HTMLElement | null>(null);
     // Held here, above the drawer, so that a dialog outlives the list that opened it.
-    const { menuFor, dialog } = usePlayerActions();
-
-    const fold = (next: boolean) => {
-        setFolded(next);
-        saveFolded(next);
-    };
+    const { dialog, ...actions } = usePlayerActions();
 
     // The drawer has no place beside a docked column.
     useEffect(() => {
@@ -212,7 +191,7 @@ export function OnlineColumn({
                 <aside className="online-wrap" aria-label={t.online.label}>
                     <div className="online">
                         <OnlinePanel
-                            menuFor={menuFor}
+                            actions={actions}
                             action={
                                 <button
                                     type="button"
@@ -267,7 +246,7 @@ export function OnlineColumn({
                         <div className="online">
                             {open && (
                                 <OnlinePanel
-                                    menuFor={menuFor}
+                                    actions={actions}
                                     action={
                                         <button
                                             ref={close}
@@ -317,9 +296,13 @@ export function OnlineButton({ open, onOpen }: { open: boolean; onOpen: () => vo
     );
 }
 
-type MenuFor = (player: NamedPlayer) => MenuItem[];
-
-function OnlinePanel({ action, menuFor }: { action: ReactNode; menuFor: MenuFor }) {
+function OnlinePanel({
+    action,
+    actions,
+}: {
+    action: ReactNode;
+    actions: Pick<PlayerActions, 'menuFor' | 'ban'>;
+}) {
     const { t, locale, format } = useI18n();
     const me = useMe();
     const words = t.online;
@@ -367,7 +350,7 @@ function OnlinePanel({ action, menuFor }: { action: ReactNode; menuFor: MenuFor 
         list = (
             <ul className="flex flex-col px-2 py-1.5">
                 {visible.map((player) => (
-                    <PlayerRow key={player.netId} player={player} marks={marks} menuFor={menuFor} />
+                    <PlayerRow key={player.netId} player={player} marks={marks} menuFor={actions.menuFor} />
                 ))}
             </ul>
         );
@@ -434,6 +417,7 @@ function OnlinePanel({ action, menuFor }: { action: ReactNode; menuFor: MenuFor 
                 />
             </div>
             <div className="online-list">{list}</div>
+            <Departures online={players} shows={(player) => matches(player, search)} ban={actions.ban} />
             <LastJoin players={players} />
         </>
     );
@@ -446,7 +430,7 @@ function PlayerRow({
 }: {
     player: OnlinePlayer;
     marks: ReadonlyMap<string, RecordingMark> | null;
-    menuFor: MenuFor;
+    menuFor: PlayerActions['menuFor'];
 }) {
     const { t, format } = useI18n();
     const recorded = player.license !== null && marks?.has(player.license) === true;

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/re
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { DropLogRow } from '../api/generated/DropLogRow';
 import type { Me } from '../api/generated/Me';
 import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { Permission } from '../api/generated/Permission';
@@ -12,6 +13,7 @@ import { viewsStatusQuery } from '../api/views';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { DEPARTURES_KEY } from './Departures';
 import { COLUMN_KEY, COLUMN_WIDE, OnlineColumn } from './OnlineColumn';
 
 // The rows open profiles; no router runs here.
@@ -101,6 +103,51 @@ const PLAYERS: OnlinePlayer[] = [
     player({ netId: 5, confirmation: 'confirming', since: ago(12_000), sessionMs: 12_000 }),
 ];
 
+const drop = (fields: Partial<DropLogRow> & Pick<DropLogRow, 'id' | 'at' | 'player'>): DropLogRow => ({
+    category: 'quit',
+    kind: null,
+    resource: null,
+    signatureId: null,
+    signature: null,
+    label: null,
+    reason: null,
+    lengthMs: null,
+    loading: null,
+    run: 1,
+    generation: 1,
+    synthesized: false,
+    incident: false,
+    stillListed: false,
+    ...fields,
+});
+
+/** Two departures of the last half hour, and one of a player who is back. */
+const DROPS: DropLogRow[] = [
+    drop({
+        id: 3,
+        at: ago(MINUTE),
+        category: 'kick',
+        reason: 'RDM',
+        player: {
+            id: 21,
+            license: 'license:21',
+            name: 'xX_Karim_Xx',
+            label: { name: 'Karim Benali', id: '104', resource: 'esx_identity' },
+        },
+    }),
+    drop({
+        id: 2,
+        at: ago(4 * MINUTE),
+        player: { id: 7, license: PLAYERS[0]?.license ?? '', name: 'Ruby Vex', label: null },
+    }),
+    drop({
+        id: 1,
+        at: ago(9 * MINUTE),
+        category: 'crash',
+        player: { id: 22, license: 'license:22', name: 'Zed_62', label: null },
+    }),
+];
+
 /** The column for a moderator who sees players, on a screen wide enough for it or not. */
 const column = ({
     wide = true,
@@ -127,7 +174,7 @@ const column = ({
         client.setQueryData(onlineQuery.queryKey, { players: PLAYERS });
     }
     client.setQueryData(viewsStatusQuery.queryKey, { running: views, livekit: true });
-    return render(
+    const view = render(
         <I18nProvider>
             <QueryClientProvider client={client}>
                 <MeContext value={me}>
@@ -136,7 +183,22 @@ const column = ({
             </QueryClientProvider>
         </I18nProvider>,
     );
+    return { ...view, client };
 };
+
+const DROP_LOG = '/api/servers/default/drops/log?range=24h';
+
+/** Answers each address with what `answers` holds for it, nobody banned otherwise. */
+const answering = (answers: Record<string, unknown>) =>
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) => Response.json(answers[String(input)] ?? { bans: [] })),
+    );
+
+const rowsOf = (left: HTMLElement) =>
+    within(left)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent);
 
 /** The rows as their names read, in order. */
 const names = (list: HTMLElement) =>
@@ -322,7 +384,7 @@ describe('the players column', () => {
                     sent.push(JSON.parse(String(init.body)));
                     return Response.json({ code: 'NEW1-2345' });
                 }
-                return Response.json([]);
+                return Response.json(String(input).endsWith('/online') ? { players: PLAYERS } : []);
             }),
         );
         const { getByRole, queryByRole, findByText } = column({ me: BANNER });
@@ -345,6 +407,97 @@ describe('the players column', () => {
         expect(sent).toEqual([
             { player: 9, identifiers: [], reason: 'Aimbot', minutes: 1440, scope: 'everyServer' },
         ]);
+        // The ban drops them: the column reads who is connected without waiting for its next turn.
+        await waitFor(
+            () =>
+                expect(fetch).toHaveBeenCalledWith('/api/servers/default/players/online', expect.anything()),
+            { timeout: 3_000 },
+        );
+    });
+
+    it('should keep who just left at the foot, by the name they went by, with why and a ban', async () => {
+        answering({ [DROP_LOG]: { rows: DROPS, next: null } });
+        const words = en.online.left;
+        const { findByRole, getByRole, getByLabelText } = column({ me: BANNER });
+        const left = await findByRole('region', { name: words.title });
+        const rows = rowsOf(left);
+        const profile = within(left).getByRole('link', { name: 'Karim Benali' }).getAttribute('href');
+
+        fireEvent.change(getByLabelText(en.online.search), { target: { value: 'zed' } });
+        const found = within(left)
+            .getAllByRole('link')
+            .map((link) => link.textContent);
+        fireEvent.click(within(left).getByRole('button', { name: en.bans.dialog.titlePlayer('Zed_62') }));
+
+        expect(rows).toEqual([
+            `Karim Benali${words.reason(words.how.kick('1 min'), 'RDM')}${en.moderation.ban}`,
+            `Zed_62${words.how.crash('9 min')}${en.moderation.ban}`,
+        ]);
+        expect(profile).toBe('/players/21');
+        expect(found).toEqual(['Zed_62']);
+        expect(getByRole('dialog', { name: en.bans.dialog.titlePlayer('Zed_62') })).not.toBeNull();
+    });
+
+    it('should say who of them is banned, and offer no second ban', async () => {
+        answering({
+            [DROP_LOG]: { rows: DROPS, next: null },
+            '/api/servers/default/bans': { bans: [{ player: 21 }] },
+        });
+        const words = en.online.left;
+        const { findByRole } = column({ me: BANNER });
+        const left = await findByRole('region', { name: words.title });
+
+        await waitFor(() =>
+            expect(rowsOf(left)).toEqual([
+                `Karim Benali${words.reason(words.how.kick('1 min'), en.bans.profile.banned)}`,
+                `Zed_62${words.how.crash('9 min')}${en.moderation.ban}`,
+            ]),
+        );
+    });
+
+    it('should look past the players a stop of FXServer dropped for who left before it', async () => {
+        const stopped = drop({
+            id: 9,
+            at: ago(MINUTE),
+            category: 'serverStop',
+            player: { id: 40, license: 'license:40', name: 'Still here', label: null },
+        });
+        answering({
+            [DROP_LOG]: { rows: [stopped], next: '9' },
+            [`${DROP_LOG}&before=9`]: { rows: DROPS, next: null },
+        });
+        const { findByRole } = column();
+        const left = await findByRole('region', { name: en.online.left.title });
+
+        expect(rowsOf(left)).toHaveLength(2);
+    });
+
+    it('should read a departure again once it is written, when the first read came too soon', async () => {
+        const answers: Record<string, unknown> = { [DROP_LOG]: { rows: [], next: null } };
+        answering(answers);
+        const { client, findByRole } = column();
+        await waitFor(() => expect(fetch).toHaveBeenCalledWith(DROP_LOG, expect.anything()));
+        const reads = () => vi.mocked(fetch).mock.calls.filter(([input]) => input === DROP_LOG).length;
+        client.setQueryData(onlineQuery.queryKey, { players: PLAYERS.slice(1) });
+        await waitFor(() => expect(reads()).toBe(2));
+        answers[DROP_LOG] = { rows: DROPS, next: null };
+
+        const left = await findByRole('region', { name: en.online.left.title }, { timeout: 4_000 });
+        expect(within(left).getByRole('link', { name: 'Ruby Vex' })).not.toBeNull();
+        expect(reads()).toBe(3);
+    });
+
+    it('should fold who just left in this browser, and offer no ban to who may not ban', async () => {
+        answering({ [DROP_LOG]: { rows: DROPS, next: null } });
+        const { findByRole } = column();
+        const left = await findByRole('region', { name: en.online.left.title });
+        const buttons = within(left).getAllByRole('button').length;
+        fireEvent.click(within(left).getByRole('button', { expanded: true }));
+        const listed = within(left).queryAllByRole('listitem').length;
+
+        expect(buttons).toBe(1);
+        expect(listed).toBe(0);
+        expect(localStorage.getItem(DEPARTURES_KEY)).toBe('folded');
     });
 
     it('should watch a player from their row, only while the views run and the account may watch', () => {

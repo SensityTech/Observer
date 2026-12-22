@@ -172,6 +172,19 @@ export const online = section('online', {
     row: (name, id, time, ping) => `${name}, ID ${id}, connecté depuis ${time}, ping ${ping}`,
     joined: (name, ago) => `${name} s’est connecté · il y a ${ago}`,
     someone: (id) => `Joueur ${id}`,
+    left: {
+        title: 'Viennent de partir',
+        count: (players) => `${players} en 30 min`,
+        how: {
+            quit: (ago) => `parti il y a ${ago}`,
+            kick: (ago) => `kické il y a ${ago}`,
+            timeout: (ago) => `timeout il y a ${ago}`,
+            crash: (ago) => `crash il y a ${ago}`,
+            security: (ago) => `déconnecté par sécurité il y a ${ago}`,
+            unknown: (ago) => `déconnecté il y a ${ago}, cause inconnue`,
+        },
+        reason: (how, reason) => `${how} · ${reason}`,
+    },
 });
 
 export const account = section('account', {

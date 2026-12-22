@@ -304,6 +304,7 @@ mod tests {
                 id: 7,
                 license: "license:0123456789abcdef0123456789abcdef01234567".to_owned(),
                 name: Some("=HYPERLINK(\"http://x\")".to_owned()),
+                label: None,
             }),
             category: DropCategory::Kick,
             kind: Some(DropKind::Resource),

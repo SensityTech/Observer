@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::metrics::RunMarker;
+use crate::players::PlayerLabel;
 
 pub mod signature;
 pub mod stats;
@@ -609,6 +610,8 @@ pub struct DropPlayer {
     pub id: i64,
     pub license: String,
     pub name: Option<String>,
+    /// The last label the server's resources gave them, by which the panel names a player.
+    pub label: Option<PlayerLabel>,
 }
 
 /// How much of what happened Observer saw: sessions it closed itself because their drop never came.

@@ -16,7 +16,7 @@ use observer_domain::drops::{DropPlayer, DropsRange};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
 use observer_store::crash_knowledge::{self as stored, NewNote, NoteRow};
-use observer_store::{Database, StoreError};
+use observer_store::{Database, StoreError, players};
 use serde_json::json;
 use tracing::warn;
 
@@ -180,14 +180,17 @@ impl CrashNotes {
     /// player of `server`, which keeps its players apart.
     pub async fn findings(&self, server: &str, id: i64, held: Permissions) -> Result<CrashFindings, Error> {
         let server = server.to_owned();
-        let rows = self
+        let (rows, labels) = self
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
                 if stored::note(conn, id)?.is_none() {
                     return Err(ErrorCode::CrashNoteNotFound.into());
                 }
-                Ok(stored::findings(conn, &server, id)?)
+                let rows = stored::findings(conn, &server, id)?;
+                let ids: Vec<i64> = rows.iter().filter_map(|row| row.player).collect();
+                let labels = players::latest_labels(conn, &ids)?;
+                Ok((rows, labels))
             })
             .await?;
         let named = held.contains(Permissions::PLAYERS_VIEW);
@@ -201,6 +204,7 @@ impl CrashNotes {
                             id,
                             license,
                             name: row.name,
+                            label: labels.get(&id).cloned(),
                         }),
                         _ => None,
                     },

@@ -90,6 +90,9 @@ server events, and your own resources decide what to do with them.
 
 ### Moderate
 
+- **The same menu wherever a player is named.** Their profile, a message, their view, a kick or a ban, from
+  the players column, the Players page, the live map, a profile or a line of the logs. Who just left stays
+  at the foot of the column for half an hour, a press away from a ban.
 - **Bans.** A ban holds a player's licence, other identifiers and hardware tokens, for a time or for
   good. The server refuses a banned player at connection with your message, and drops one banned while
   playing.
@@ -2092,6 +2095,11 @@ The settings' Bans and kicks category keeps **ban templates**: the reasons you b
 its usual length, in the order you put them. The ban dialog offers them, and picking one fills in the
 reason and the length, which the staff can still change before banning. The list is saved with the
 refusal message, by who may change settings.
+
+A player who leaves before they are banned is still at hand. The foot of the players column lists who
+left in the last 30 minutes, the latest first, with how they left (they quit, crashed, timed out or were
+kicked, and with which reason), until they come back, and who of them is banned. Players that a stop or a
+crash of FXServer dropped did not leave, and are not listed there.
 
 An active ban can be edited: its reason, its end, or both. A new length counts from the edit, as a new
 ban's counts from the ban, and a ban can be made permanent. Editing takes a permission of its own,

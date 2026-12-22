@@ -5,6 +5,7 @@ import type { ChartCategory } from './generated/ChartCategory';
 import type { CrashDrops } from './generated/CrashDrops';
 import type { DropChanges } from './generated/DropChanges';
 import type { DropLog } from './generated/DropLog';
+import type { DropLogRow } from './generated/DropLogRow';
 import type { DropSeries } from './generated/DropSeries';
 import type { DropsRange } from './generated/DropsRange';
 import type { DropsSettings } from './generated/DropsSettings';
@@ -12,6 +13,7 @@ import type { DropsSummary } from './generated/DropsSummary';
 import type { DropUptime } from './generated/DropUptime';
 import type { ResourceTable } from './generated/ResourceTable';
 import type { SignatureTable } from './generated/SignatureTable';
+import { isFeatureDisabled } from './statistics';
 import { logSearch, type LogFilters } from '../drops/search';
 import { serverPath } from '../servers/current';
 
@@ -62,6 +64,28 @@ export const logQuery = (filters: LogFilters) =>
         getNextPageParam: (page) => page.next ?? undefined,
         refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? false : REFRESH),
     });
+
+/** How long who left is kept in sight. */
+export const LEFT_FOR_MS = 30 * 60_000;
+
+/** The log back to `LEFT_FOR_MS` ago, five pages at most: FXServer fills one alone as it stops. */
+const latestDrops = async (signal: AbortSignal, before?: string, pages = 5): Promise<DropLogRow[]> => {
+    const { rows, next } = await getJson<DropLog>(
+        `${PATH()}/log${logSearch({ range: '24h' }, before)}`,
+        signal,
+    );
+    const oldest = rows.at(-1);
+    const reached =
+        next === null || oldest === undefined || Date.now() - Date.parse(oldest.at) >= LEFT_FOR_MS;
+    return reached || pages === 1 ? rows : [...rows, ...(await latestDrops(signal, next, pages - 1))];
+};
+
+/** The latest drops, whoever they are of: out of them the column takes who just left. */
+export const departuresQuery = queryOptions({
+    queryKey: ['drops', 'departures'],
+    queryFn: ({ signal }) => latestDrops(signal),
+    refetchInterval: (query) => (isFeatureDisabled(query.state.error) ? false : REFRESH),
+});
 
 /** The players a crash of FXServer dropped, by the run it ended: `null` when Observer has none. */
 export const crashDropsQuery = (started: string, generation: number) =>

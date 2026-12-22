@@ -221,7 +221,7 @@ export const SUMMARY: DropsSummary = {
     ],
     playedMs: 1_390 * HOUR,
     sessions: 1_520,
-    repeatCrashers: [{ crashes: 7, player: { id: 7, license: LICENSE, name: 'Ruby Vex' } }],
+    repeatCrashers: [{ crashes: 7, player: { id: 7, license: LICENSE, name: 'Ruby Vex', label: null } }],
     coverage: { sessions: 1_520, missed: 70, lost: 12, stillListed: 3 },
     keptFrom: '2026-10-23T19:00:00Z',
 };
@@ -447,7 +447,7 @@ export const LOG: DropLog = {
         {
             id: 901,
             at: '2026-10-30T18:40:00Z',
-            player: { id: 7, license: LICENSE, name: 'Ruby Vex' },
+            player: { id: 7, license: LICENSE, name: 'Ruby Vex', label: null },
             category: 'crash',
             kind: null,
             resource: null,
