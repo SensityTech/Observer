@@ -31,8 +31,8 @@ server events, and your own resources decide what to do with them.
 > says what each release changed. Observer is tested against a fake FXServer that behaves as a real one was
 > measured to. Some parts have never run on a real server with real players yet: cfx-server for FiveM
 > Enhanced (measured on build 180 without players), the Windows service at boot and at shutdown,
-> `start-observer.bat` at a real sign-in, Discord sign-in, a clothing pack loaded in the game, and a hub with its nodes on other hosts. Their
-> sections say so.
+> `start-observer.bat` at a real sign-in, Discord sign-in, a clothing pack loaded in the game, and a hub
+> with its nodes on other hosts. Their sections say so.
 
 ## What it does
 

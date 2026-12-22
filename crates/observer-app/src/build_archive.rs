@@ -192,7 +192,8 @@ impl BuildArchive {
         let mut driver = Driver {
             db: setup.db,
             clock: setup.clock,
-            artifacts: setup.artifacts,
+            // A copy refuses a relative path, which `data` is when Observer runs from its own folder.
+            artifacts: std::path::absolute(&setup.artifacts).unwrap_or(setup.artifacts),
             catalog: setup.catalog,
             http: setup.http,
             servers: setup.servers,

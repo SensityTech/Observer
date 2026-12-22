@@ -32,6 +32,16 @@ impl Lab {
     /// Serves the host's sample build as `server.zip` or `fx.tar.xz`, and a 7z sample as
     /// `server.7z`; the catalog lists what `listed` returns.
     async fn new(listed: impl FnOnce(&TestServer) -> Vec<CatalogBuild>) -> Self {
+        let dir = Scratch::new();
+        let artifacts = dir.path().join("data/artifacts");
+        Self::with_builds_in(artifacts, dir, listed).await
+    }
+
+    async fn with_builds_in(
+        artifacts: PathBuf,
+        dir: Scratch,
+        listed: impl FnOnce(&TestServer) -> Vec<CatalogBuild>,
+    ) -> Self {
         let server = TestServer::start(|request, _| {
             if request.path.starts_with("/slow/") {
                 Reply::ok(host_build()).cut_after(16)
@@ -42,7 +52,6 @@ impl Lab {
             }
         })
         .await;
-        let dir = Scratch::new();
         let db = dir.database().await;
         let clock = Clock::manual("2026-12-07T19:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
@@ -60,7 +69,7 @@ impl Lab {
             db: db.clone(),
             clock: clock.clone(),
             default_root: dir.path().join("data/build-archive"),
-            artifacts: dir.path().join("data/artifacts"),
+            artifacts,
             catalog: BuildCatalog::new(Catalog::fixed(Ok(listing)), db.clone(), clock.clone()),
             http: Http::local(server.port),
             servers: Servers::new(db.clone(), clock.clone()),
@@ -209,6 +218,43 @@ fn kept_builds(status: &ArchiveStatus) -> Vec<u32> {
     status.builds.iter().map(|build| build.build).collect()
 }
 
+/// A build imported by hand, which nothing can download again.
+fn imported_build(artifacts: &Path, build: u32) {
+    let folder = artifacts.join(build.to_string());
+    let (server, programs) = match Platform::host() {
+        Platform::Windows => (folder.clone(), vec![folder.join("FXServer.exe")]),
+        Platform::Linux => {
+            let server = folder.join("alpine/opt/cfx-server");
+            let programs = vec![
+                folder.join("run.sh"),
+                server.join("FXServer"),
+                server.join("ld-musl-x86_64.so.1"),
+            ];
+            (server, programs)
+        }
+    };
+    fs::create_dir_all(server.join("citizen")).unwrap();
+    for program in programs {
+        fs::write(&program, b"not really").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let manifest = json!({
+        "format": 2,
+        "build": build,
+        "platform": Platform::host(),
+        "installedAt": "2026-12-01T00:00:00Z",
+        "installedBy": null,
+        "files": 1,
+        "bytes": 10,
+        "origin": { "kind": "import", "folder": "elsewhere" },
+    });
+    fs::write(folder.join(".observer-build.json"), manifest.to_string()).unwrap();
+}
+
 #[tokio::test]
 async fn a_look_keeps_the_recommended_and_latest_builds_and_audits_each_download() {
     let lab = Lab::new(|server| {
@@ -260,6 +306,30 @@ async fn every_build_offered_is_downloaded_in_its_mode_a_7z_included() {
         // Extracted from the 7z, then refused for the sample's unsigned FXServer.exe.
         assert_eq!(archived[1].details["step"], json!("validate"));
         assert_eq!(archived[1].details["reason"], json!("signature"));
+    }
+}
+
+/// As Observer knows its builds when it runs from its own folder, with `data` beside it.
+#[tokio::test]
+async fn an_installed_build_cfx_re_does_not_offer_is_copied_from_a_folder_given_by_a_relative_path() {
+    let target = Path::new("../../target");
+    fs::create_dir_all(target).unwrap();
+    let builds = tempfile::tempdir_in(target).unwrap();
+    let artifacts = target.join(builds.path().file_name().unwrap());
+    imported_build(&artifacts, 35245);
+    let lab = Lab::with_builds_in(artifacts, Scratch::new(), |_| Vec::new()).await;
+
+    let status = lab.look().await;
+
+    let archived = lab.entries(AuditAction::BuildArchived).await;
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].details["kind"], json!("copy"));
+    if cfg!(windows) {
+        // Read and checked as far as its signature, which the sample's FXServer.exe does not carry.
+        assert_eq!(archived[0].details["reason"], json!("signature"));
+    } else {
+        assert_eq!(archived[0].outcome, Outcome::Success);
+        assert_eq!(kept_builds(&status), [35245]);
     }
 }
 
