@@ -398,7 +398,7 @@ pub(crate) fn deadline(state: &State, settings: &Settings, now: Timestamp) -> Op
         );
     }
     due.extend(state.skip_ends());
-    due.extend(state.auto_skip.map(|skip| skip.at));
+    due.extend(state.auto_skip.map(|skip| state.due(skip.at)));
     due.into_iter().filter(|at| *at > now).min()
 }
 
@@ -507,9 +507,11 @@ impl State {
             && self.run != Some(view.generation)
         {
             let asked = self.asked.take_if(|asked| view.generation > asked.generation);
-            let keeps_next = asked.is_some_and(|asked| {
+            let keeps_next = asked.as_ref().is_some_and(|asked| {
                 asked.target.source == RestartSource::Schedule || asked.target.keeps_next
             });
+            // A restart that came due while a single one was under way is the one its start skips.
+            let after = asked.map_or(started_at, |asked| asked.target.at);
             self.run = Some(view.generation);
             self.warned.clear();
             if self.plan.one_off.is_some() {
@@ -524,7 +526,7 @@ impl State {
             self.auto_skip = if keeps_next {
                 None
             } else {
-                self.recent_start(settings, started_at)
+                self.recent_start(settings, after, started_at)
             };
             if let Some(skip) = self.auto_skip {
                 effects.push(Effect::AutoSkipped {
@@ -550,16 +552,19 @@ impl State {
         }
     }
 
-    /// The first fixed time after a start the schedule did not make, when it comes too soon after.
-    fn recent_start(&self, settings: &Settings, started_at: Timestamp) -> Option<AutoSkip> {
+    /// The restart of the schedule due first after `after`, when it comes too soon after
+    /// `started_at`, a start the schedule did not make.
+    fn recent_start(&self, settings: &Settings, after: Timestamp, started_at: Timestamp) -> Option<AutoSkip> {
         let stored = &settings.stored;
         if !stored.enabled || stored.mode != ScheduleMode::FixedTimes || stored.skip_after_start == 0 {
             return None;
         }
-        let (at, _) = fixed_occurrences(&stored.times, &settings.zone, started_at, 1)
+        let at = fixed_occurrences(&stored.times, &settings.zone, after, 2)
             .into_iter()
-            .next()?;
-        let soon = at.duration_since(started_at) < minutes(stored.skip_after_start);
+            .map(|(at, _)| at)
+            .chain(self.delayed_past(after))
+            .min_by_key(|at| (self.due(*at), *at))?;
+        let soon = self.due(at).duration_since(started_at) < minutes(stored.skip_after_start);
         // One skipped for the one-off comes back with it: this start then skips it too.
         let replaced = self.plan.one_off.as_ref().and_then(|one_off| one_off.replaces);
         let skipped = self.plan_skips(at) && replaced != Some(at);
@@ -577,28 +582,27 @@ impl State {
         if !next || one_off.keeps_next {
             return None;
         }
-        self.delayed_past(settings, one_off.at)
-            .filter(|(_, soon)| *soon)
-            .map(|(occurrence, _)| occurrence)
-            .or_else(|| {
-                self.recent_start(settings, one_off.at + RESTART_TAKES)
-                    .map(|skip| skip.at)
-            })
+        self.recent_start(settings, one_off.at, one_off.at + RESTART_TAKES)
+            .map(|skip| skip.at)
             .filter(|at| self.auto_skip.is_none_or(|skip| skip.at != *at))
     }
 
-    /// The occurrence whose own time a one-off at `at` comes after, when it was delayed past it, and
-    /// whether it comes too soon after the start the one-off makes.
-    fn delayed_past(&self, settings: &Settings, at: Timestamp) -> Option<(Timestamp, bool)> {
-        let stored = &settings.stored;
-        let delay = self
-            .plan
+    /// The occurrence whose own time is past at `at`, and that was delayed to later than `at`.
+    fn delayed_past(&self, at: Timestamp) -> Option<Timestamp> {
+        self.plan
             .delay
             .as_ref()
-            .filter(|delay| delay.occurrence <= at && at < delay.to)?;
-        let left = delay.to.duration_since(at + RESTART_TAKES);
-        (stored.mode == ScheduleMode::FixedTimes && !self.plan_skips(delay.occurrence))
-            .then_some((delay.occurrence, left < minutes(stored.skip_after_start)))
+            .filter(|delay| delay.occurrence <= at && at < delay.to)
+            .map(|delay| delay.occurrence)
+    }
+
+    /// When `occurrence` happens: at its own time, or at the one it was delayed to.
+    fn due(&self, occurrence: Timestamp) -> Timestamp {
+        self.plan
+            .delay
+            .as_ref()
+            .filter(|delay| delay.occurrence == occurrence)
+            .map_or(occurrence, |delay| delay.to)
     }
 
     fn plan_skips(&self, occurrence: Timestamp) -> bool {
@@ -657,15 +661,9 @@ impl State {
             .filter(|at| self.auto_skip.is_none_or(|skip| skip.at != *at))
     }
 
-    /// When the skipped restart would have happened: its occurrence, or the time it was delayed to.
+    /// When the restart someone skipped would have happened.
     fn skip_ends(&self) -> Option<Timestamp> {
-        let skip = self.plan.skip.as_ref()?;
-        let delay = self
-            .plan
-            .delay
-            .as_ref()
-            .filter(|delay| delay.occurrence == skip.at);
-        Some(delay.map_or(skip.at, |delay| delay.to))
+        self.plan.skip.as_ref().map(|skip| self.due(skip.at))
     }
 
     fn delay(
@@ -835,7 +833,8 @@ impl State {
         }) {
             self.settle(skip.at);
         }
-        if let Some(skip) = self.auto_skip.take_if(|skip| skip.at <= now) {
+        let ends = self.auto_skip.map(|skip| self.due(skip.at));
+        if let Some(skip) = self.auto_skip.take_if(|_| ends.is_some_and(|ends| ends <= now)) {
             self.settle(skip.at);
         }
         // A one-off stands in for a restart only while that one is skipped: restored, gone from the
@@ -886,15 +885,12 @@ impl State {
                 effects.push(Effect::EmptySkipped(target));
             }
             Some(ServerState::Online | ServerState::Degraded) => {
-                // Nothing that was due by now fires after this restart, but for the one delayed
-                // past it that it leaves to happen.
-                let left = self
-                    .delayed_past(settings, now)
-                    .filter(|(_, soon)| {
-                        target.source == RestartSource::OneOff && (target.keeps_next || !soon)
-                    })
-                    .map(|(occurrence, _)| occurrence - SignedDuration::from_millis(1));
-                self.settle(left.unwrap_or(now));
+                // Nothing that was due by now fires after this restart. One delayed past a single
+                // restart is not due yet: it happens, unless the start skips it.
+                let ahead = self
+                    .delayed_past(now)
+                    .filter(|_| target.source == RestartSource::OneOff);
+                self.settle(ahead.map_or(now, |at| at - SignedDuration::from_millis(1)));
                 self.asked = Some(Asked {
                     generation: self.server.as_ref().map_or(0, |view| view.generation),
                     target: target.clone(),
@@ -1045,7 +1041,8 @@ impl State {
             return;
         };
         let at = target.at;
-        if !self.online() {
+        // The run a restart is about to end has nothing to hear of the next one.
+        if !self.online() || self.asked.is_some() {
             return;
         }
         let left = at.duration_since(now);

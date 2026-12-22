@@ -1103,18 +1103,34 @@ fn a_delay_stays_before_the_following_time_and_within_twelve_hours() {
     assert_eq!(far.next(), Some(ts("2026-10-28T14:40:00Z")));
 }
 
-/// 04:00 in Paris moved to 04:30, and a start skips what comes within `skip_after_start` minutes.
-fn delayed_to_half_past_four(skip_after_start: u32) -> Sim {
+/// 04:00 in Paris moved `minutes` later, and a start skips what comes within `skip_after_start`.
+fn delayed_by(minutes: u32, skip_after_start: u32) -> Sim {
     let mut sim = Sim::running(
         recent_start(skip_after_start),
         "2026-10-27T20:00:00Z",
-        "2026-10-28T02:50:00Z",
+        "2026-10-28T01:30:00Z",
     );
     sim.send(Input::Delay {
-        minutes: 30,
+        minutes,
         by: "ada".to_owned(),
     });
     sim
+}
+
+fn delayed_to_half_past_four(skip_after_start: u32) -> Sim {
+    let mut sim = delayed_by(30, skip_after_start);
+    sim.run_until("2026-10-28T02:50:00Z");
+    sim
+}
+
+fn auto_skipped(effects: &[Effect]) -> Vec<(Timestamp, Timestamp)> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::AutoSkipped { at, started_at } => Some((*at, *started_at)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -1123,9 +1139,16 @@ fn a_one_off_before_a_delayed_time_takes_the_delay_with_it_when_a_start_would_sk
     sim.send(planned_for("2026-10-28T03:10:00Z", None));
     let said = replaced(&sim);
 
-    let after = restarted_after(&mut sim, "2026-10-28T03:10:00Z", "2026-10-28T03:10:20Z");
+    sim.run_until("2026-10-28T03:10:00Z");
+    let started = starts_again(&mut sim, "2026-10-28T03:10:20Z");
+    let listed = sim.status().upcoming[0].clone();
+    let after = restarts(&sim.run_until("2026-10-28T14:00:00Z"));
 
-    assert_eq!(said, Some(ts("2026-10-28T03:00:00Z")));
+    let four = ts("2026-10-28T03:00:00Z");
+    assert_eq!(said, Some(four));
+    assert_eq!(auto_skipped(&started), [(four, ts("2026-10-28T03:10:20Z"))]);
+    assert_eq!(listed.at, four);
+    assert!(matches!(listed.skipped, Some(Skipped::RecentStart { .. })));
     assert_eq!(after, []);
     assert_eq!(
         sim.state.plan.delay, None,
@@ -1158,28 +1181,160 @@ fn a_delayed_restart_still_happens_after_a_one_off_it_was_kept_besides_or_that_c
 }
 
 #[test]
-fn a_delayed_restart_kept_besides_a_one_off_outlives_an_observer_that_restarts_between_the_two() {
-    let mut before = delayed_to_half_past_four(120);
-    before.send(besides("2026-10-28T03:10:00Z"));
+fn a_delayed_restart_a_one_off_left_outlives_an_observer_that_restarts_between_the_two() {
+    let mut before = delayed_to_half_past_four(15);
+    before.send(planned_for("2026-10-28T03:10:00Z", None));
     before.run_until("2026-10-28T03:10:00Z");
     starts_again(&mut before, "2026-10-28T03:10:20Z");
 
     let mut after = Sim::restored(
-        recent_start(120),
-        "2026-10-28T03:20:00Z",
+        recent_start(15),
+        "2026-10-28T03:12:00Z",
         before.state.plan.clone(),
     );
     after.server(
-        "2026-10-28T03:20:00Z",
+        "2026-10-28T03:12:10Z",
         ServerState::Online,
         1,
-        Some("2026-10-28T03:10:20Z"),
+        Some("2026-10-28T03:12:10Z"),
     );
 
     assert_eq!(
         restarts(&after.run_until("2026-10-28T14:00:00Z")),
         [ts("2026-10-28T03:30:00Z")]
     );
+}
+
+#[test]
+fn a_start_skips_a_delayed_restart_by_the_time_it_was_delayed_to() {
+    let four = ts("2026-10-28T03:00:00Z");
+    let five = ts("2026-10-28T04:00:00Z");
+    // 02:40 in Paris, then 03:10: two hours and twenty minutes before 05:00, then less than two.
+    for (one_off, started, said, happens) in [
+        ("2026-10-28T01:40:00Z", "2026-10-28T01:40:20Z", None, vec![five]),
+        ("2026-10-28T02:10:00Z", "2026-10-28T02:10:20Z", Some(four), vec![]),
+    ] {
+        let mut sim = delayed_by(60, 120);
+        sim.send(planned_for(one_off, None));
+
+        assert_eq!(replaced(&sim), said, "{one_off}");
+        assert_eq!(restarted_after(&mut sim, one_off, started), happens, "{one_off}");
+    }
+}
+
+#[test]
+fn a_start_between_the_two_times_of_a_delayed_restart_skips_it_when_it_comes_too_soon() {
+    let four = ts("2026-10-28T03:00:00Z");
+    let half_past = ts("2026-10-28T03:30:00Z");
+    let ten_past = "2026-10-28T03:10:00Z";
+    let crashed_at_ten_past = |sim: &mut Sim| {
+        sim.run_until(ten_past);
+        let started = starts_again(sim, ten_past);
+        (
+            auto_skipped(&started),
+            restarts(&sim.run_until("2026-10-28T14:00:00Z")),
+        )
+    };
+
+    let mut soon = delayed_to_half_past_four(120);
+    let mut far = delayed_to_half_past_four(15);
+    let mut given_back = delayed_to_half_past_four(120);
+    given_back.send(in_place("2026-10-28T03:20:00Z"));
+
+    assert_eq!(
+        crashed_at_ten_past(&mut soon),
+        (vec![(four, ts(ten_past))], vec![])
+    );
+    assert_eq!(crashed_at_ten_past(&mut far), (vec![], vec![half_past]));
+    assert_eq!(
+        crashed_at_ten_past(&mut given_back),
+        (vec![(four, ts(ten_past))], vec![])
+    );
+}
+
+#[test]
+fn one_start_skips_one_restart_the_one_the_one_off_named() {
+    let mut settings = paris(&["04:00", "06:00"]);
+    settings.stored.skip_after_start = 120;
+    let mut sim = Sim::running(settings, "2026-10-27T20:00:00Z", "2026-10-28T02:50:00Z");
+    sim.send(Input::Delay {
+        minutes: 90,
+        by: "ada".to_owned(),
+    });
+    sim.send(planned_for("2026-10-28T03:30:00Z", None));
+
+    assert_eq!(replaced(&sim), Some(ts("2026-10-28T03:00:00Z")));
+    assert_eq!(
+        restarted_after(&mut sim, "2026-10-28T03:30:00Z", "2026-10-28T03:30:20Z"),
+        [ts("2026-10-28T05:00:00Z")]
+    );
+}
+
+#[test]
+fn a_restart_that_came_due_while_a_one_off_was_under_way_is_the_one_its_start_skips() {
+    let mut settings = paris(&["04:00", "04:30"]);
+    settings.stored.skip_after_start = 120;
+    let mut sim = Sim::running(settings, "2026-10-27T20:00:00Z", "2026-10-28T02:50:00Z");
+    sim.send(planned_for("2026-10-28T02:55:00Z", None));
+    let said = replaced(&sim);
+
+    let fired = sim.run_until("2026-10-28T02:55:00Z");
+    sim.server(
+        "2026-10-28T02:55:01Z",
+        ServerState::Stopping,
+        1,
+        Some("2026-10-27T20:00:00Z"),
+    );
+    let stopping = sim.run_until("2026-10-28T03:02:00Z");
+    let started = starts_again(&mut sim, "2026-10-28T03:02:20Z");
+
+    assert_eq!(said, Some(ts("2026-10-28T03:00:00Z")));
+    assert_eq!(restarts(&fired), [ts("2026-10-28T02:55:00Z")]);
+    assert_eq!(restarts(&stopping), []);
+    assert_eq!(auto_skipped(&started), []);
+    assert_eq!(
+        restarts(&sim.run_until("2026-10-28T14:00:00Z")),
+        [ts("2026-10-28T03:30:00Z")]
+    );
+}
+
+#[test]
+fn a_one_off_refused_leaves_the_delayed_restart_it_would_have_skipped() {
+    let mut sim = delayed_to_half_past_four(120);
+    sim.send(planned_for("2026-10-28T03:10:00Z", None));
+    sim.run_until("2026-10-28T03:10:00Z");
+
+    sim.send(Input::RestartRefused {
+        reason: Miss::LaunchInvalid,
+    });
+
+    assert_eq!(sim.next(), Some(ts("2026-10-28T03:30:00Z")));
+}
+
+#[test]
+fn the_run_a_restart_ends_hears_nothing_of_the_next_one_which_the_run_it_starts_does() {
+    let half_past = ts("2026-10-28T03:30:00Z");
+    let told = |events: &[BridgeEvent]| {
+        events
+            .iter()
+            .any(|event| matches!(event, BridgeEvent::RestartScheduled { at, .. } if *at == half_past.as_millisecond()))
+    };
+    let mut sim = Sim::running(
+        paris(&["04:00", "04:30"]),
+        "2026-10-27T20:00:00Z",
+        "2026-10-28T02:59:00Z",
+    );
+
+    let fired: Vec<Effect> = sim
+        .run_until("2026-10-28T03:00:00Z")
+        .into_iter()
+        .map(|(_, effect)| effect)
+        .collect();
+    let started = starts_again(&mut sim, "2026-10-28T03:00:20Z");
+
+    assert!(fired.iter().any(|effect| matches!(effect, Effect::Restart(_))));
+    assert!(!told(&events(&fired)));
+    assert!(told(&events(&started)));
 }
 
 /// The one-off at `at`, for the reason `message`.
