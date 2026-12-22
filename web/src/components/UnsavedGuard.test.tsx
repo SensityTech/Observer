@@ -46,25 +46,52 @@ function Edited() {
     );
 }
 
-const open = async () => {
+function OneOfTwo({ name }: { name: string }) {
+    const [dirty, setDirty] = useState(false);
+    return (
+        <>
+            <UnsavedGuard dirty={dirty} onSave={() => setDirty(false)} />
+            <button type="button" onClick={() => setDirty(true)}>
+                Type in the {name}
+            </button>
+            <button type="button" onClick={() => setDirty(false)}>
+                The save of the {name} ends
+            </button>
+        </>
+    );
+}
+
+function TwoForms() {
+    return (
+        <>
+            <p>Two forms</p>
+            <OneOfTwo name="first" />
+            <OneOfTwo name="second" />
+            <Link to="/about">Elsewhere</Link>
+        </>
+    );
+}
+
+const open = async (at = '/', shown = 'Edited page') => {
     const root = createRootRoute({ component: Outlet });
     const router = createRouter({
         routeTree: root.addChildren([
             createRoute({ getParentRoute: () => root, path: '/', component: Edited }),
+            createRoute({ getParentRoute: () => root, path: '/two', component: TwoForms }),
             createRoute({
                 getParentRoute: () => root,
                 path: '/about',
                 component: () => <p>Another page</p>,
             }),
         ]),
-        history: createMemoryHistory({ initialEntries: ['/'] }),
+        history: createMemoryHistory({ initialEntries: [at] }),
     });
     render(
         <I18nProvider>
             <RouterProvider router={router} />
         </I18nProvider>,
     );
-    await screen.findByText('Edited page');
+    await screen.findByText(shown);
     return router;
 };
 
@@ -135,6 +162,39 @@ describe('UnsavedGuard', () => {
         fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
         expect(await screen.findByRole('alertdialog')).not.toBeNull();
         fireEvent.click(screen.getByText('The save ends'));
+        expect(await screen.findByText('Another page')).not.toBeNull();
+    });
+
+    it('should still ask for one form once another of the page is saved', async () => {
+        await open('/two', 'Two forms');
+        const left = vi.fn();
+        fireEvent.click(screen.getByText('Type in the first'));
+        fireEvent.click(screen.getByText('Type in the second'));
+        fireEvent.click(screen.getByText('The save of the second ends'));
+        act(() => leavePage(left));
+        expect(left).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: words.stay }));
+
+        fireEvent.click(screen.getByText('Type in the second'));
+        act(() => leavePage(left));
+        fireEvent.click(screen.getByText('The save of the first ends'));
+        expect(left).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: words.leave }));
+        expect(left).toHaveBeenCalledOnce();
+    });
+
+    it('should ask once for a page that holds two forms not saved', async () => {
+        await open('/two', 'Two forms');
+        const left = vi.fn();
+        fireEvent.click(screen.getByText('Type in the first'));
+        fireEvent.click(screen.getByText('Type in the second'));
+        act(() => leavePage(left));
+        fireEvent.click(screen.getByRole('button', { name: words.leave }));
+        expect(left).toHaveBeenCalledOnce();
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+
+        fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+        fireEvent.click(await screen.findByRole('button', { name: words.leave }));
         expect(await screen.findByText('Another page')).not.toBeNull();
     });
 

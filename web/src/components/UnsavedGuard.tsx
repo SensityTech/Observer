@@ -1,15 +1,17 @@
 import { useBlocker } from '@tanstack/react-router';
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useI18n } from '../i18n/I18nProvider';
-import { askBeforeLeaving } from '../lib/leaving';
+import { askBeforeLeaving, asksForAll, leavePage } from '../lib/leaving';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
 type Place = { pathname: string };
 
-const elsewhere = ({ current, next }: { current: Place; next: Place }) => current.pathname !== next.pathname;
+type Move = { current: Place; next: Place };
+
+type Leaving = { leave: () => void };
 
 const savePressed = (event: KeyboardEvent) =>
     (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's';
@@ -31,22 +33,14 @@ export function UnsavedGuard({
 }) {
     const { t } = useI18n();
     const words = t.common.unsaved;
+    const [other, setOther] = useState<Leaving | null>(null);
+    const ask = useCallback((leave: () => void) => setOther({ leave }), []);
+    useEffect(() => (dirty ? askBeforeLeaving(ask) : undefined), [dirty, ask]);
+    const elsewhere = useCallback(
+        ({ current, next }: Move) => current.pathname !== next.pathname && asksForAll(ask),
+        [ask],
+    );
     const link = useBlocker({ shouldBlockFn: elsewhere, disabled: !dirty, withResolver: true });
-    const [other, setOther] = useState<{ leave: () => void } | null>(null);
-
-    useEffect(() => {
-        if (!dirty) {
-            return;
-        }
-        return askBeforeLeaving((go) =>
-            setOther({
-                leave: () => {
-                    setOther(null);
-                    go();
-                },
-            }),
-        );
-    }, [dirty]);
 
     const save = useRef(onSave);
     useLayoutEffect(() => {
@@ -70,17 +64,33 @@ export function UnsavedGuard({
         return () => window.removeEventListener('keydown', press);
     }, [of]);
 
-    const leave = link.status === 'blocked' ? link.proceed : other?.leave;
-    // Saved while the question was up: nothing is lost by going on.
+    const proceed = link.proceed;
+    // Saved while the question was up: nothing of this form is lost by going on, and another asks
+    // for what it holds.
+    const [goingOn, setGoingOn] = useState<Leaving | null>(null);
+    if (!dirty && other !== null) {
+        setOther(null);
+        setGoingOn(other);
+    }
+    useEffect(() => {
+        if (goingOn !== null) {
+            leavePage(goingOn.leave);
+        }
+    }, [goingOn]);
     useEffect(() => {
         if (!dirty) {
-            leave?.();
+            proceed?.();
         }
-    }, [dirty, leave]);
+    }, [dirty, proceed]);
 
-    if (!dirty || leave === undefined) {
+    if (!dirty || (proceed === undefined && other === null)) {
         return null;
     }
+    const leave = () => {
+        setOther(null);
+        proceed?.();
+        other?.leave();
+    };
     const stay = () => {
         setOther(null);
         link.reset?.();
