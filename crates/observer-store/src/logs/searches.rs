@@ -21,8 +21,9 @@ pub struct SearchRow {
 
 const COLUMNS: &str = "s.id, s.user_id, u.username, s.name, s.view, s.shared, s.created_at";
 
-/// The searches of `user_id`, then those the others share, each by name.
-pub fn visible(conn: &Connection, user_id: i64) -> Result<Vec<SearchRow>, StoreError> {
+/// The searches of `user_id`, then those the others share, each by name. Without a `user_id`, the
+/// shared ones.
+pub fn visible(conn: &Connection, user_id: Option<i64>) -> Result<Vec<SearchRow>, StoreError> {
     let sql = format!(
         "SELECT {COLUMNS} FROM log_searches s JOIN users u ON u.id = s.user_id
          WHERE s.user_id = ?1 OR s.shared = 1
@@ -144,12 +145,15 @@ mod tests {
         let mine = insert(&conn, ada, "zebra", &view, false, at()).unwrap();
         insert(&conn, ada, "Aimbots", &view, false, at()).unwrap();
 
-        let names: Vec<String> = visible(&conn, ada)
-            .unwrap()
-            .into_iter()
-            .map(|row| row.name)
-            .collect();
-        assert_eq!(names, ["Aimbots", "zebra", "Shared by grace"]);
+        let names = |user_id: Option<i64>| -> Vec<String> {
+            visible(&conn, user_id)
+                .unwrap()
+                .into_iter()
+                .map(|row| row.name)
+                .collect()
+        };
+        assert_eq!(names(Some(ada)), ["Aimbots", "zebra", "Shared by grace"]);
+        assert_eq!(names(None), ["Shared by grace"]);
         assert_eq!(kept_by(&conn, ada).unwrap(), 2);
         assert_eq!(get(&conn, mine).unwrap().unwrap().view, view);
 
@@ -160,10 +164,6 @@ mod tests {
         assert!(!delete(&conn, mine).unwrap());
 
         conn.execute("DELETE FROM users WHERE id = ?1", [grace]).unwrap();
-        assert_eq!(
-            visible(&conn, ada).unwrap().len(),
-            1,
-            "an account's searches go with it"
-        );
+        assert_eq!(names(Some(ada)), ["Aimbots"], "an account's searches go with it");
     }
 }

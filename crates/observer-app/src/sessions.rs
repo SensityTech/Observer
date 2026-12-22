@@ -59,6 +59,8 @@ impl Client {
 )]
 pub struct Caller {
     pub session_id: i64,
+    /// The number of their account, which for a user of the hub is the hub's: `local_user` gives
+    /// the account they are here.
     pub user_id: i64,
     pub username: String,
     pub is_owner: bool,
@@ -157,6 +159,11 @@ impl Caller {
             server: Some(server.to_owned()),
             ..self
         }
+    }
+
+    /// The number of their account of this Observer: a user of the hub has none.
+    pub fn local_user(&self) -> Option<i64> {
+        (!self.hub).then_some(self.user_id)
     }
 
     pub(crate) fn account(&self) -> Account {

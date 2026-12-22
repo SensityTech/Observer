@@ -1892,8 +1892,11 @@ account can hold on `paris/default` alone, on every server of a node, `paris/*`,
 adds later included, or everywhere. The hub works out what an account holds on the server a request
 names and tells the node that much, and the node checks it again route by route. An account limited
 to some servers sees only the nodes and servers where it holds something; the owner, and whoever
-manages the accounts, see them all. A node's own accounts stay for its own panel. Removing a node
-takes its servers out of every list, which never widens a role or an account to every server.
+manages the accounts, see them all. A node's own accounts stay for its own panel. Nobody who comes
+through the hub holds a role of the node, so a log channel the node gives to some of its roles stays
+closed to them; the hub's owner reads it as long as the hub may run code on the node's host. On the
+Logs page they see the searches the node's accounts share, and save none. Removing a node takes its
+servers out of every list, which never widens a role or an account to every server.
 
 - **Every node's audit log**, as each node copies it, reads at the hub under Audit, Nodes
   (`GET /api/audit/nodes`, with `AUDIT_VIEW`), by node, server, action, outcome, user and time. A node

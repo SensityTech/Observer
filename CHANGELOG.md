@@ -29,6 +29,8 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - The Diagnostics page emptied itself when the panel lost Observer for a moment, and closed the crash being read. It now keeps what it had and says that it may be out of date.
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
 - The clips of a death recording never reached a server that players join by a public address, for the same reason as the views. FiveM now serves the views' page as it serves the pages of older resources, from which the game's browser posts to FXServer's HTTP port, and the clips go there in parts of a megabyte.
+- On a node, a log channel given to some roles could open to someone who came through the hub and holds none of them: for the Logs page, the lines as they come, the alerts and the exports, Observer read the roles of the node's account that has the same number as theirs at the hub. Broken since 1.0.0. A user of the hub now holds no role of the node, so such a channel stays closed to them; the hub's owner reads it as before, unless the node keeps host code from the hub.
+- On a node, the Logs page's saved searches took someone who came through the hub for the node's account with the same number: they saw that account's own searches, could change and delete them, and saved theirs under its name. Broken since 1.0.0. They now see the searches the node's accounts share, and save none there; what they had saved stays with that account.
 
 ### Upgrading from 1.1.1
 

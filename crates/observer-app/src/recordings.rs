@@ -246,7 +246,7 @@ impl Recordings {
             .details(json!({ "note": note }));
         let now = self.inner.clock.now();
         let server = self.server();
-        let by_user = (!caller.hub).then_some(caller.user_id);
+        let by_user = caller.local_user();
         let by_name = caller.username.clone();
         let written = license.clone();
         let mark = self

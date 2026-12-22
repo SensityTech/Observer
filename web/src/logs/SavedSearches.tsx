@@ -14,6 +14,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useOnNode } from '../servers/current';
 import type { LogsSearch } from './search';
 
 const MAX_NAME = 64;
@@ -36,7 +37,10 @@ const same = (a: LogsSearch, b: LogsSearch) =>
     JSON.stringify(Object.entries(a).filter(([, value]) => value !== undefined)) ===
     JSON.stringify(Object.entries(b).filter(([, value]) => value !== undefined));
 
-/** The searches the account keeps and those the others share, and keeping the one shown. */
+/**
+ * The searches the account keeps and those the others share, and keeping the one shown. A node
+ * keeps its own accounts' alone: through the hub, the shared ones.
+ */
 export function SavedSearches({
     current,
     narrowed,
@@ -57,8 +61,10 @@ export function SavedSearches({
         mutationFn: (search: LogSearch) => deleteLogSearch(search.id),
         onSuccess: () => void client.invalidateQueries({ queryKey: logSearchesQuery.queryKey }),
     });
+    const onNode = useOnNode();
     const kept = searches.data?.searches ?? [];
-    if (kept.length === 0 && !narrowed) {
+    const savable = narrowed && !onNode && !kept.some((search) => same(searchOf(search.view), current));
+    if (kept.length === 0 && !savable) {
         return null;
     }
     return (
@@ -106,7 +112,7 @@ export function SavedSearches({
                     </span>
                 );
             })}
-            {narrowed && !kept.some((search) => same(searchOf(search.view), current)) && (
+            {savable && (
                 <Button
                     tone="ghost"
                     size="sm"

@@ -1,5 +1,6 @@
 //! The Logs page's searches the staff keep: each account changes and deletes its own; the owner
-//! also deletes one another account shares.
+//! also deletes one another account shares. A user of the hub keeps none here, and sees those the
+//! accounts share.
 
 use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
@@ -18,7 +19,7 @@ fn shown(row: SearchRow, caller: &Caller) -> LogSearch {
         view: row.view,
         shared: row.shared,
         by: row.username,
-        mine: row.user_id == caller.user_id,
+        mine: caller.local_user() == Some(row.user_id),
         created_at: row.created_at,
     }
 }
@@ -26,7 +27,7 @@ fn shown(row: SearchRow, caller: &Caller) -> LogSearch {
 impl Logs {
     /// The caller's searches, then those the others share.
     pub async fn searches(&self, caller: &Caller) -> Result<LogSearches, Error> {
-        let user_id = caller.user_id;
+        let user_id = caller.local_user();
         let rows = self
             .inner
             .db
@@ -38,11 +39,13 @@ impl Logs {
     }
 
     pub async fn save_search(&self, caller: &Caller, saved: SaveLogSearch) -> Result<LogSearch, Error> {
+        let Some(user_id) = caller.local_user() else {
+            return Err(ErrorCode::NotFound.into());
+        };
         if !saved.is_valid() {
             return Err(ErrorCode::InvalidLogSearch.into());
         }
         let name = saved.name.trim().to_owned();
-        let user_id = caller.user_id;
         let record = Record::by(caller, AuditAction::LogSearchSaved).target(&name);
         let now = self.inner.clock.now();
         let row = self
@@ -75,14 +78,14 @@ impl Logs {
             return Err(ErrorCode::InvalidLogSearch.into());
         }
         let name = saved.name.trim().to_owned();
-        let user_id = caller.user_id;
+        let user_id = caller.local_user();
         let record = Record::by(caller, AuditAction::LogSearchSaved).target(&name);
         let now = self.inner.clock.now();
         let row = self
             .inner
             .db
             .write(move |tx| -> Result<SearchRow, Error> {
-                let found = stored::get(tx, id)?.filter(|row| row.user_id == user_id);
+                let found = stored::get(tx, id)?.filter(|row| Some(row.user_id) == user_id);
                 if found.is_none() {
                     return Err(ErrorCode::NotFound.into());
                 }
@@ -98,14 +101,14 @@ impl Logs {
 
     /// Deletes one of the caller's searches, or for the owner one another account shares.
     pub async fn delete_search(&self, caller: &Caller, id: i64) -> Result<(), Error> {
-        let (user_id, owner) = (caller.user_id, caller.is_owner);
+        let (user_id, owner) = (caller.local_user(), caller.is_owner);
         let record = Record::by(caller, AuditAction::LogSearchDeleted);
         let now = self.inner.clock.now();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
                 let Some(row) =
-                    stored::get(tx, id)?.filter(|row| row.user_id == user_id || (owner && row.shared))
+                    stored::get(tx, id)?.filter(|row| Some(row.user_id) == user_id || (owner && row.shared))
                 else {
                     return Err(ErrorCode::NotFound.into());
                 };

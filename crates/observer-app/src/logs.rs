@@ -147,15 +147,21 @@ impl Logs {
             .clone()
     }
 
-    /// Who `caller` is to the lines: the owner, or what they hold and the roles that give it.
+    /// Who `caller` is to the lines: the owner, who reads every line, or what they hold and the
+    /// roles that give it.
     pub async fn reader(&self, caller: &Caller) -> Result<LogReader, Error> {
-        reader_of(
-            &self.inner.db,
-            caller.user_id,
-            caller.is_owner,
-            caller.permissions,
-        )
-        .await
+        if caller.is_owner {
+            return Ok(LogReader::OWNER);
+        }
+        let roles = match caller.local_user() {
+            Some(user_id) => self.inner.db.read(move |conn| roles::held(conn, user_id)).await?,
+            None => Vec::new(),
+        };
+        Ok(LogReader {
+            owner: false,
+            private: caller.permissions.contains(Permissions::LOGS_PRIVATE),
+            roles,
+        })
     }
 
     /// Checks `query` as a page's, and audits its export by `caller`, before the first line leaves.
@@ -277,7 +283,7 @@ impl Logs {
             LogFollower {
                 logs: self.clone(),
                 source: Source::Lines(batches),
-                caller: (caller.user_id, caller.is_owner, caller.permissions),
+                caller: caller.clone(),
                 reader,
                 sessions,
             },
@@ -293,7 +299,7 @@ impl Logs {
         Ok(LogFollower {
             logs: self.clone(),
             source: Source::Alerts(alerts),
-            caller: (caller.user_id, caller.is_owner, caller.permissions),
+            caller: caller.clone(),
             reader,
             sessions,
         })
@@ -474,24 +480,6 @@ impl Logs {
     }
 }
 
-/// The roles `user_id` holds, unless they are the owner, who reads every line.
-async fn reader_of(
-    db: &Database,
-    user_id: i64,
-    owner: bool,
-    permissions: Permissions,
-) -> Result<LogReader, Error> {
-    if owner {
-        return Ok(LogReader::OWNER);
-    }
-    let roles = db.read(move |conn| roles::held(conn, user_id)).await?;
-    Ok(LogReader {
-        owner: false,
-        private: permissions.contains(Permissions::LOGS_PRIVATE),
-        roles,
-    })
-}
-
 /// What one reader follows of the lines as they are written.
 pub enum Followed {
     Lines(LogBatch),
@@ -505,7 +493,7 @@ pub enum Followed {
 pub struct LogFollower {
     logs: Logs,
     source: Source,
-    caller: (i64, bool, Permissions),
+    caller: Caller,
     reader: LogReader,
     sessions: watch::Receiver<()>,
 }
@@ -541,8 +529,7 @@ impl LogFollower {
             };
             if self.sessions.has_changed().unwrap_or(false) {
                 self.sessions.mark_unchanged();
-                let (user_id, owner, permissions) = self.caller;
-                match reader_of(&self.logs.inner.db, user_id, owner, permissions).await {
+                match self.logs.reader(&self.caller).await {
                     Ok(reader) => self.reader = reader,
                     Err(error) => {
                         warn!(%error, "a reader of the log channels could not be read again");

@@ -965,6 +965,34 @@ impl Observer {
     }
 }
 
+/// The account `new` its owner makes on `port`, signed in with a password of its own: its number
+/// and its session.
+fn account(port: u16, owner: &(String, String), new: Value) -> (i64, (String, String)) {
+    let created = call(port, "POST", "/users", Some(owner), Some(new));
+    assert_eq!(created.status, 201, "{}", created.body);
+    let temporary = created.body["temporaryPassword"].as_str().unwrap().to_owned();
+    let login = json!({ "username": created.body["user"]["username"], "password": temporary });
+    let signed = call(port, "POST", "/auth/login", None, Some(login));
+    assert_eq!(signed.status, 200, "{}", signed.body);
+    let session = (
+        signed.cookie.unwrap(),
+        signed.body["sessionKey"].as_str().unwrap().to_owned(),
+    );
+    let change = json!({ "current": temporary, "next": PASSWORD });
+    let changed = call(port, "POST", "/account/password", Some(&session), Some(change));
+    assert!(changed.status < 300, "{}", changed.body);
+    (created.body["user"]["id"].as_i64().unwrap(), session)
+}
+
+/// The channels of the lines of a page of the logs, or of a batch as it comes.
+fn channels(lines: &Value) -> Vec<&str> {
+    let lines = lines["lines"].as_array().unwrap();
+    lines
+        .iter()
+        .map(|line| line["channel"].as_str().unwrap())
+        .collect()
+}
+
 /// The hub's one node, as `GET /api/nodes` gives it.
 fn node_at(hub: &Observer, session: &(String, String)) -> Value {
     let reply = call(hub.port, "GET", "/nodes", Some(session), None);
@@ -1353,22 +1381,81 @@ impl HubAndNode {
     /// An account of the hub whose own permissions hold on `servers` alone, signed in with a
     /// password of its own.
     fn hub_account(&self, name: &str, permissions: Permissions, servers: &Value) -> (String, String) {
-        let port = self.hub.port;
         let new = json!({ "username": name, "permissions": permissions.to_hex(), "servers": servers });
-        let created = self.at_hub("POST", "/users", Some(new));
-        assert_eq!(created.status, 201, "{}", created.body);
-        let temporary = created.body["temporaryPassword"].as_str().unwrap().to_owned();
-        let login = json!({ "username": name, "password": temporary });
-        let signed = call(port, "POST", "/auth/login", None, Some(login));
-        assert_eq!(signed.status, 200, "{}", signed.body);
-        let session = (
-            signed.cookie.unwrap(),
-            signed.body["sessionKey"].as_str().unwrap().to_owned(),
+        account(self.hub.port, &self.hub_owner, new).1
+    }
+
+    /// A user of the hub is not the node's account with their number: its roles open them no log
+    /// channel, live or on the page, and its saved searches are its own.
+    fn tell_a_hub_user_from_the_account_with_their_number(&self) {
+        let logs = "/servers/default/logs";
+        let relayed = format!("/nodes/paris{logs}");
+        let role = json!({ "name": "Auditors", "permissions": "0" });
+        let auditors = self.at_node("POST", "/roles", Some(role)).body["id"].clone();
+        let guarded = json!({
+            "retentionDays": 30,
+            "privateChannels": [],
+            "channels": [{ "name": "observer.bans", "retentionDays": null, "roles": [auditors] }],
+        });
+        let set = self.at_node("PUT", &format!("{logs}/settings"), Some(guarded));
+        assert_eq!(set.status, 200, "{}", set.body);
+        let reads = Permissions::LOGS_VIEW.to_hex();
+        let new = json!({ "username": "margaret", "permissions": reads, "roles": [auditors] });
+        let (here, margaret) = account(self.node.port, &self.node_owner, new);
+        let new = json!({ "username": "hopper", "permissions": reads, "servers": ["paris/default"] });
+        let (there, hopper) = account(self.hub.port, &self.hub_owner, new);
+        assert_eq!(here, there, "one number, for an account of each");
+
+        let mut socket = live(self.hub.port, &hopper);
+        let sub = json!({ "type": "sub", "topic": "server.logs", "server": "default", "node": "paris" });
+        socket
+            .send(tungstenite::Message::Text(sub.to_string().into()))
+            .unwrap();
+        next(&mut socket, "the node's log channels", |message| {
+            message["type"] == "snapshot"
+        });
+        self.ban("/nodes/paris", &"d".repeat(40), "thisServer");
+        let project = json!({ "resource": "clothes", "category": "[clothes]" });
+        let made = self.at_hub("POST", "/nodes/paris/servers/default/clothing", Some(project));
+        assert_eq!(made.status, 200, "{}", made.body);
+        let first = next(&mut socket, "the first line they read", |message| {
+            message["type"] == "event"
+        });
+        assert_eq!(channels(&first["data"]), ["observer.clothing"], "{first}");
+
+        let by_role = call(self.node.port, "GET", logs, Some(&margaret), None);
+        let by_the_hubs_owner = self.at_hub("GET", &relayed, None);
+        let by_number = call(self.hub.port, "GET", &relayed, Some(&hopper), None);
+        assert_eq!(channels(&by_role.body), ["observer.clothing", "observer.bans"]);
+        assert!(channels(&by_the_hubs_owner.body).contains(&"observer.bans"));
+        assert_eq!(channels(&by_number.body), ["observer.clothing"]);
+
+        let named = |name: &str, shared: bool| {
+            Some(json!({ "name": name, "view": { "search": "aimbot" }, "shared": shared }))
+        };
+        for (name, shared) in [("Aimbots", false), ("Team view", true)] {
+            let path = format!("{logs}/searches");
+            let saved = call(
+                self.node.port,
+                "POST",
+                &path,
+                Some(&margaret),
+                named(name, shared),
+            );
+            assert_eq!(saved.status, 201, "{}", saved.body);
+        }
+        let searches = format!("{relayed}/searches");
+        let seen = call(self.hub.port, "GET", &searches, Some(&hopper), None).body;
+        assert_eq!(seen["searches"].as_array().unwrap().len(), 1, "{seen}");
+        assert_eq!(seen["searches"][0]["name"], "Team view");
+        let refused = call(
+            self.hub.port,
+            "POST",
+            &searches,
+            Some(&hopper),
+            named("Mine", false),
         );
-        let change = json!({ "current": temporary, "next": PASSWORD });
-        let changed = call(port, "POST", "/account/password", Some(&session), Some(change));
-        assert!(changed.status < 300, "{}", changed.body);
-        session
+        assert_eq!(refused.status, 404, "{}", refused.body);
     }
 
     /// Accounts of the hub limited to one server of the node, to every server of the node, or to
@@ -1423,7 +1510,9 @@ impl HubAndNode {
         assert_eq!(other.body["entries"], json!([]), "{}", other.body);
     }
 
-    fn ban_at_hub(&self, license: &str, scope: &str) -> String {
+    /// A ban the hub's owner makes on the default server at `base`: the empty string for the
+    /// hub's own, `/nodes/paris` for the node's.
+    fn ban(&self, base: &str, license: &str, scope: &str) -> String {
         let ban = json!({
             "player": null,
             "identifiers": [format!("license:{license}")],
@@ -1431,7 +1520,7 @@ impl HubAndNode {
             "minutes": null,
             "scope": scope,
         });
-        let made = self.at_hub("POST", "/servers/default/bans", Some(ban));
+        let made = self.at_hub("POST", &format!("{base}/servers/default/bans"), Some(ban));
         assert_eq!(made.status, 201, "{}", made.body);
         made.body["code"].as_str().unwrap().to_owned()
     }
@@ -1449,8 +1538,8 @@ impl HubAndNode {
     /// The hub's bans on every server reach the node, which cannot lift them; a lift at the hub
     /// lifts them there too, and a node that was away takes what it missed as it comes back.
     fn spread_the_hub_s_bans(&mut self) {
-        let everywhere = self.ban_at_hub(&"a".repeat(40), "everyServer");
-        let here = self.ban_at_hub(&"b".repeat(40), "thisServer");
+        let everywhere = self.ban("", &"a".repeat(40), "everyServer");
+        let here = self.ban("", &"b".repeat(40), "thisServer");
         wait_for("the hub's ban on the node", || {
             self.ban_at_node(&everywhere)["fromHub"] == true
         });
@@ -1474,7 +1563,7 @@ impl HubAndNode {
 
         self.node.kill();
         wait_for("the node offline at the hub", || self.state() == "offline");
-        let missed = self.ban_at_hub(&"c".repeat(40), "everyServer");
+        let missed = self.ban("", &"c".repeat(40), "everyServer");
         self.node.respawn();
         self.node.answering();
         wait_for("the node online again", || self.state() == "online");
@@ -1526,6 +1615,7 @@ fn a_hub_s_accounts_bans_and_audit_reach_its_node_within_what_each_holds() {
     let mut lab = HubAndNode::start();
 
     lab.pair();
+    lab.tell_a_hub_user_from_the_account_with_their_number();
     lab.hold_on_some_of_the_node_s_servers();
     lab.read_every_node_s_audit();
     lab.spread_the_hub_s_bans();

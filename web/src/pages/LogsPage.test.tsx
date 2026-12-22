@@ -14,6 +14,7 @@ import type { LogAlerts } from '../api/generated/LogAlerts';
 import type { LogBatch } from '../api/generated/LogBatch';
 import type { LogChannels } from '../api/generated/LogChannels';
 import type { LogLine } from '../api/generated/LogLine';
+import type { LogSearch } from '../api/generated/LogSearch';
 import type { LogSearches } from '../api/generated/LogSearches';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
@@ -24,9 +25,11 @@ import { LiveContext } from '../live/context';
 import { LogAlertsProvider } from '../logs/alerts';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { parseLogsSearch } from '../logs/search';
+import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { LogsPage } from './LogsPage';
 
 const PATH = '/api/servers/default/logs';
+const ON_NODE = '/nodes/paris';
 const words = en.logs;
 const ADA = 'license:0123456789abcdef0123456789abcdef01234567';
 
@@ -91,11 +94,21 @@ const CHANNELS: LogChannels = {
     ],
 };
 
+const TEAM_VIEW: LogSearch = {
+    id: 4,
+    name: 'Team view',
+    view: { channel: 'bank', level: 'error' },
+    shared: true,
+    by: 'ada',
+    mine: false,
+    createdAt: at(100),
+};
+
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 const api = (lines: LogLine[] = [DEPOSIT, JOINED, BANNED], searches: LogSearches = { searches: [] }) =>
     vi.fn(async (input: string, init?: RequestInit) => {
-        const url = new URL(String(input), 'http://localhost');
+        const url = new URL(String(input).replace(ON_NODE, ''), 'http://localhost');
         if (url.pathname === `${PATH}/channels`) {
             return json(CHANNELS);
         }
@@ -194,6 +207,7 @@ describe('LogsPage', () => {
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
+        setCurrentServer(DEFAULT_SERVER);
     });
 
     it("should show each line with its channel, its words, its player and its fields, Observer's in sentences", async () => {
@@ -272,19 +286,7 @@ describe('LogsPage', () => {
     });
 
     it('should open a saved search, and save the one shown', async () => {
-        const fetch = api(undefined, {
-            searches: [
-                {
-                    id: 4,
-                    name: 'Team view',
-                    view: { channel: 'bank', level: 'error' },
-                    shared: true,
-                    by: 'ada',
-                    mine: false,
-                    createdAt: at(100),
-                },
-            ],
-        });
+        const fetch = api(undefined, { searches: [TEAM_VIEW] });
         const { router } = await open(READER, fetch);
 
         fireEvent.click(screen.getByRole('button', { name: /Team view/ }));
@@ -305,6 +307,18 @@ describe('LogsPage', () => {
             view: { channel: 'bank', level: 'warning' },
             shared: false,
         });
+    });
+
+    it("should show a node's shared searches and offer to save none, as a node keeps its own accounts' alone", async () => {
+        setCurrentPlace({ node: 'paris', server: 'default' });
+        await open(READER, api(undefined, { searches: [TEAM_VIEW] }), '/logs?channel=bank');
+        expect(screen.getByRole('button', { name: /Team view/ })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: words.saved.save })).toBeNull();
+        cleanup();
+
+        await open(READER, api(), '/logs?channel=bank');
+        expect(items()).toHaveLength(3);
+        expect(screen.queryByText(words.saved.title)).toBeNull();
     });
 
     it('should narrow the lines to a level and keep it in the address', async () => {

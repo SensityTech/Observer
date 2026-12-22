@@ -131,6 +131,54 @@ impl Lab {
         staff.user_id = user_id;
         (staff, role)
     }
+
+    /// An account of the staff and the role that opens the channel `anticheat`, which it does not
+    /// hold yet, with a rule that raises an alert on an aimbot in any channel.
+    async fn guarded(&self) -> (Caller, i64) {
+        let (staff, role) = self.staff(Permissions::LOGS_VIEW).await;
+        self.logs
+            .change_settings(
+                &caller(Permissions::all()),
+                LogsSettings {
+                    channels: vec![LogChannelSettings {
+                        name: "anticheat".to_owned(),
+                        retention_days: None,
+                        roles: vec![role],
+                    }],
+                    alerts: vec![alert_rule(1, "Aimbot", "aimbot", None, false)],
+                    ..LogsSettings::default()
+                },
+            )
+            .await
+            .unwrap();
+        (staff, role)
+    }
+
+    /// Gives `role` to the account `user_id`, which changes its sessions.
+    async fn give(&self, user_id: i64, role: i64) {
+        self.db
+            .write(move |tx| roles::set_held(tx, user_id, roles::Source::Manual, &[role]))
+            .await
+            .unwrap();
+        self.sessions.send_replace(());
+    }
+
+    /// An aimbot in a channel open to everyone, then one in `anticheat`.
+    async fn two_aimbots(&self) {
+        let mut writer = self.writer();
+        writer.reported(report(vec![
+            reported("bank", "Aimbot suspected"),
+            reported("anticheat", "Aimbot seen"),
+        ]));
+        writer.flush().await;
+    }
+
+    /// The texts of the page `caller` reads.
+    async fn read_by(&self, caller: &Caller) -> Vec<String> {
+        let reader = self.logs.reader(caller).await.unwrap();
+        let page = self.logs.page(LogQuery::default(), &reader).await.unwrap();
+        page.lines.into_iter().map(|line| line.text).collect()
+    }
 }
 
 /// A reader who holds `permissions` and no role.
@@ -147,6 +195,18 @@ async fn next_texts(follower: &mut LogFollower) -> Vec<String> {
     match follower.next().await {
         Some(Followed::Lines(batch)) => batch.lines.into_iter().map(|line| line.text).collect(),
         _ => panic!("no lines"),
+    }
+}
+
+/// The name, the count and the newest line of each alert `follower` gets next.
+async fn next_alerts(follower: &mut LogFollower) -> Vec<(String, u32, String)> {
+    match follower.next().await {
+        Some(Followed::Alerts(alerts)) => alerts
+            .alerts
+            .into_iter()
+            .map(|alert| (alert.name, alert.count, alert.line.text))
+            .collect(),
+        _ => panic!("no alerts"),
     }
 }
 
@@ -169,6 +229,34 @@ fn caller(permissions: Permissions) -> Caller {
         server: None,
         access: observer_domain::access::Access::default(),
         hub: false,
+    }
+}
+
+/// A user of the hub, through it, whose account there has the number `user_id`.
+fn from_hub(user_id: i64, owner: bool) -> Caller {
+    Caller::relayed(
+        user_id,
+        "hopper",
+        owner,
+        Permissions::LOGS_VIEW,
+        Some("default"),
+        None,
+        Client::new(IpAddr::from([127, 0, 0, 1]), None),
+    )
+    .on("default")
+}
+
+/// A rule that reads every channel and tells the staff who read the lines it matched.
+fn alert_rule(id: u32, name: &str, search: &str, level: Option<LogLevel>, finding: bool) -> LogAlertRule {
+    LogAlertRule {
+        id,
+        name: name.to_owned(),
+        enabled: true,
+        channels: Vec::new(),
+        search: search.to_owned(),
+        level,
+        notify: true,
+        finding,
     }
 }
 
@@ -691,6 +779,71 @@ async fn a_channel_given_a_role_shows_only_to_its_holders_live_too_once_they_hol
 }
 
 #[tokio::test]
+async fn a_user_of_the_hub_reads_no_channel_by_the_roles_of_the_account_with_their_number() {
+    let lab = Lab::new().await;
+    let (grace, anticheat) = lab.guarded().await;
+    lab.give(grace.user_id, anticheat).await;
+    lab.two_aimbots().await;
+    let hopper = from_hub(grace.user_id, false);
+    let hubs_owner = from_hub(grace.user_id, true);
+
+    assert_eq!(lab.read_by(&grace).await, ["Aimbot seen", "Aimbot suspected"]);
+    assert_eq!(
+        lab.read_by(&hubs_owner).await,
+        ["Aimbot seen", "Aimbot suspected"]
+    );
+    assert_eq!(lab.read_by(&hopper).await, ["Aimbot suspected"]);
+    let reader = lab.logs.reader(&hopper).await.unwrap();
+    let channels = lab.logs.channels(&reader).await.unwrap().channels;
+    assert!(!channels.iter().any(|channel| channel.name == "anticheat"));
+}
+
+#[tokio::test]
+async fn a_user_of_the_hub_follows_no_channel_by_the_roles_of_the_account_with_their_number() {
+    let lab = Lab::new().await;
+    let (grace, anticheat) = lab.guarded().await;
+    lab.give(grace.user_id, anticheat).await;
+    let hopper = from_hub(grace.user_id, false);
+    let hubs_owner = from_hub(grace.user_id, true);
+    let (_, mut owners) = lab.logs.follow(false, &hubs_owner).await.unwrap();
+    let (_, mut lines) = lab.logs.follow(false, &hopper).await.unwrap();
+    let mut alerts = lab.logs.follow_alerts(&hopper).await.unwrap();
+
+    lab.two_aimbots().await;
+
+    assert_eq!(next_texts(&mut owners).await, ["Aimbot suspected", "Aimbot seen"]);
+    assert_eq!(
+        (next_texts(&mut lines).await, next_alerts(&mut alerts).await),
+        (
+            vec!["Aimbot suspected".to_owned()],
+            vec![("Aimbot".to_owned(), 1, "Aimbot suspected".to_owned())]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_role_given_to_the_account_with_their_number_opens_nothing_to_a_user_of_the_hub_who_follows() {
+    let lab = Lab::new().await;
+    let (grace, anticheat) = lab.guarded().await;
+    let hopper = from_hub(grace.user_id, false);
+    let (_, mut graces) = lab.logs.follow(false, &grace).await.unwrap();
+    let (_, mut lines) = lab.logs.follow(false, &hopper).await.unwrap();
+    let mut alerts = lab.logs.follow_alerts(&hopper).await.unwrap();
+
+    lab.give(grace.user_id, anticheat).await;
+    lab.two_aimbots().await;
+
+    assert_eq!(next_texts(&mut graces).await, ["Aimbot suspected", "Aimbot seen"]);
+    assert_eq!(
+        (next_texts(&mut lines).await, next_alerts(&mut alerts).await),
+        (
+            vec!["Aimbot suspected".to_owned()],
+            vec![("Aimbot".to_owned(), 1, "Aimbot suspected".to_owned())]
+        )
+    );
+}
+
+#[tokio::test]
 async fn each_channel_keeps_its_lines_as_long_as_its_settings_say() {
     let lab = Lab::new().await;
     lab.logs
@@ -730,16 +883,6 @@ async fn each_channel_keeps_its_lines_as_long_as_its_settings_say() {
 async fn an_alert_rule_tells_whoever_reads_the_lines_it_matched_and_notes_a_finding() {
     let lab = Lab::new().await;
     let (grace, admins) = lab.staff(Permissions::LOGS_VIEW).await;
-    let rule = |id: u32, name: &str, search: &str, level: Option<LogLevel>, finding: bool| LogAlertRule {
-        id,
-        name: name.to_owned(),
-        enabled: true,
-        channels: Vec::new(),
-        search: search.to_owned(),
-        level,
-        notify: true,
-        finding,
-    };
     let mut owner = caller(Permissions::all());
     owner.is_owner = true;
     lab.logs
@@ -752,11 +895,11 @@ async fn an_alert_rule_tells_whoever_reads_the_lines_it_matched_and_notes_a_find
                     roles: vec![admins],
                 }],
                 alerts: vec![
-                    rule(1, "Aimbot", "aimbot", None, true),
-                    rule(2, "Errors", "", Some(LogLevel::Error), false),
+                    alert_rule(1, "Aimbot", "aimbot", None, true),
+                    alert_rule(2, "Errors", "", Some(LogLevel::Error), false),
                     LogAlertRule {
                         enabled: false,
-                        ..rule(3, "Off", "deposit", None, false)
+                        ..alert_rule(3, "Off", "deposit", None, false)
                     },
                 ],
                 ..LogsSettings::default()
@@ -777,23 +920,15 @@ async fn an_alert_rule_tells_whoever_reads_the_lines_it_matched_and_notes_a_find
     ]));
     writer.flush().await;
 
-    let alerts = |followed: Option<Followed>| match followed {
-        Some(Followed::Alerts(alerts)) => alerts
-            .alerts
-            .into_iter()
-            .map(|alert| (alert.name, alert.count, alert.line.text))
-            .collect::<Vec<_>>(),
-        _ => panic!("no alerts"),
-    };
     assert_eq!(
-        alerts(owners.next().await),
+        next_alerts(&mut owners).await,
         [
             ("Aimbot".to_owned(), 2, "aimbot seen by an admin".to_owned()),
             ("Errors".to_owned(), 1, "Deposit refused".to_owned()),
         ]
     );
     assert_eq!(
-        alerts(graces.next().await),
+        next_alerts(&mut graces).await,
         [
             ("Aimbot".to_owned(), 1, "Aimbot suspected".to_owned()),
             ("Errors".to_owned(), 1, "Deposit refused".to_owned()),
