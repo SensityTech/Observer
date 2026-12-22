@@ -151,7 +151,7 @@ struct Inner {
     folder_reads: Semaphore,
     /// An install of a release that waits for the next scheduled restart: told when it comes, in
     /// the place of the restart.
-    takeover: Mutex<Option<oneshot::Sender<()>>>,
+    takeover: Mutex<Option<oneshot::Sender<ReplacedRestart>>>,
     /// What the console of the latest start showed that points at a fault.
     findings: Arc<Mutex<findings::Findings>>,
     unlisted: watch::Receiver<Option<Unlisted>>,
@@ -288,8 +288,17 @@ pub(crate) struct ScheduledRestart {
     /// `observer` for the schedule's own times, or whoever planned the one-off.
     pub by: String,
     pub planned_by: Option<String>,
+    /// Why, for the players.
+    pub message: Option<String>,
     /// The time as the schedule's zone reads it, for the console: `04:00 Europe/Paris`.
     pub local: String,
+}
+
+/// A scheduled restart whose place an install of a release takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacedRestart {
+    /// Why it was planned, for the players.
+    pub message: Option<String>,
 }
 
 /// Why the schedule's restart did not happen.
@@ -493,15 +502,18 @@ impl Supervision {
         self.inner.supervisor.shutdown(shortened).await;
     }
 
-    /// Stops FXServer for good as Observer restarts into a new release in the place of a
-    /// scheduled restart: resources hear `scheduled`, as they would have for the restart.
-    pub async fn shutdown_scheduled(&self) {
-        self.inner.supervisor.shutdown_scheduled().await;
+    /// Stops FXServer for good as Observer restarts into a new release in the place of
+    /// `restart`: resources hear `scheduled` and why, as they would have for the restart.
+    pub async fn shutdown_scheduled(&self, restart: &ReplacedRestart) {
+        self.inner
+            .supervisor
+            .shutdown_scheduled(restart.message.as_deref())
+            .await;
     }
 
     /// Lets the next scheduled restart go to an install of a release instead: `takeover` hears of
     /// it, and FXServer keeps running until Observer stops it. A second call replaces the first.
-    pub(crate) fn hand_next_restart(&self, takeover: oneshot::Sender<()>) {
+    pub(crate) fn hand_next_restart(&self, takeover: oneshot::Sender<ReplacedRestart>) {
         *self.inner.takeover.lock().unwrap_or_else(PoisonError::into_inner) = Some(takeover);
     }
 
@@ -656,8 +668,11 @@ impl Supervision {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        let replaced = ReplacedRestart {
+            message: restart.message.clone(),
+        };
         if let Some(takeover) = takeover
-            && takeover.send(()).is_ok()
+            && takeover.send(replaced).is_ok()
         {
             self.note(SCHEDULE, "Observer restarts into its new release at this restart");
             return Ok(());
@@ -670,7 +685,12 @@ impl Supervision {
             );
             return Err(ScheduledRefusal::LaunchInvalid);
         }
-        match self.inner.supervisor.restart_scheduled(&restart.by).await {
+        let restarted = self
+            .inner
+            .supervisor
+            .restart_scheduled(&restart.by, restart.message.as_deref())
+            .await;
+        match restarted {
             Ok(()) => {}
             Err(ControlError::ShuttingDown) => return Err(ScheduledRefusal::ShuttingDown),
             Err(_) => return Err(ScheduledRefusal::Busy),

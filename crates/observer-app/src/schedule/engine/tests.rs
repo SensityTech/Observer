@@ -49,6 +49,7 @@ fn scheduled(at: &str, seconds_remaining: u64) -> BridgeEvent {
         at: ts(at).as_millisecond(),
         seconds_remaining,
         reason: RestartSource::Schedule,
+        message: None,
     }
 }
 
@@ -482,6 +483,8 @@ fn a_missed_one_off_leaves_the_schedules_restart_due_within_grace_to_fire() {
     );
     sim.send(Input::OneOff {
         at: ts("2026-10-28T02:50:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
     sim.tick("2026-10-28T02:45:00Z");
@@ -579,6 +582,8 @@ fn a_one_off_seven_minutes_ahead_is_announced_at_once_with_the_time_left() {
 
     let effects = sim.send(Input::OneOff {
         at: ts("2026-10-28T09:07:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -588,6 +593,7 @@ fn a_one_off_seven_minutes_ahead_is_announced_at_once_with_the_time_left() {
             at: ts("2026-10-28T09:07:00Z").as_millisecond(),
             seconds_remaining: 420,
             reason: RestartSource::OneOff,
+            message: None,
         }]
     );
     assert!(persisted(&effects));
@@ -604,11 +610,15 @@ fn a_one_off_planned_in_minutes_warns_once_per_tier_whatever_the_milliseconds() 
         let request = OneOffRequest {
             in_minutes: Some(count),
             at: None,
+            replace_next: None,
+            message: None,
         };
-        let at = resolve_one_off(&request, &sim.settings.zone, sim.now).unwrap();
+        let at = resolve_one_off(&request, None, &sim.settings.zone, sim.now).unwrap();
         let mut log: Vec<(Timestamp, Effect)> = sim
             .send(Input::OneOff {
                 at,
+                replace_next: None,
+                message: None,
                 by: "ada".to_owned(),
             })
             .into_iter()
@@ -851,11 +861,139 @@ fn a_start_by_hand_after_a_scheduled_restart_that_ended_stopped_skips_the_next_t
     }
 }
 
+/// 03:30 in Paris, half an hour before the first restart of the day, which a start skips.
+fn soon_before_four() -> Sim {
+    Sim::running(recent_start(120), "2026-10-27T20:00:00Z", "2026-10-28T02:30:00Z")
+}
+
+fn besides(at: &str) -> Input {
+    Input::OneOff {
+        at: ts(at),
+        replace_next: Some(false),
+        message: None,
+        by: "ada".to_owned(),
+    }
+}
+
+/// What the run a one-off restarts into restarts for by the evening, warnings aside.
+fn restarted_after(sim: &mut Sim, at: &str, started: &str) -> Vec<Timestamp> {
+    let fired = sim.run_until(at);
+    assert_eq!(restarts(&fired), [ts(at)]);
+    starts_again(sim, started);
+    restarts(&sim.run_until("2026-10-28T14:00:00Z"))
+}
+
+#[test]
+fn a_restart_asked_for_besides_the_one_off_happens_however_soon_after_it() {
+    let four = ts("2026-10-28T03:00:00Z");
+    let one_off = "2026-10-28T02:50:00Z";
+
+    let mut kept = soon_before_four();
+    kept.send(besides(one_off));
+    let mut moved = soon_before_four();
+    moved.send(besides("2026-10-28T02:40:00Z"));
+    moved.send(Input::OneOff {
+        at: ts(one_off),
+        replace_next: None,
+        message: None,
+        by: "grace".to_owned(),
+    });
+    let mut restored = soon_before_four();
+    restored.send(in_place(one_off));
+    restored.send(Input::Restore {
+        by: "grace".to_owned(),
+    });
+
+    for sim in [&mut kept, &mut moved, &mut restored] {
+        assert_eq!(replaced(sim), None);
+        assert_eq!(restarted_after(sim, one_off, "2026-10-28T02:50:20Z"), [four]);
+    }
+}
+
+#[test]
+fn a_one_off_says_which_restart_its_start_skips_until_someone_brings_that_one_back() {
+    let four = ts("2026-10-28T03:00:00Z");
+    let one_off = "2026-10-28T02:50:00Z";
+    let unanswered = |at: &str| Input::OneOff {
+        at: ts(at),
+        replace_next: None,
+        message: None,
+        by: "ada".to_owned(),
+    };
+    let restore = || Input::Restore {
+        by: "grace".to_owned(),
+    };
+
+    let mut left = soon_before_four();
+    left.send(unanswered(one_off));
+    assert_eq!(replaced(&left), Some(four));
+    assert_eq!(left.state.plan.skip, None);
+    assert_eq!(restarted_after(&mut left, one_off, "2026-10-28T02:50:20Z"), []);
+
+    let mut brought_back = soon_before_four();
+    brought_back.send(unanswered(one_off));
+    let applied = brought_back.send(restore());
+    assert!(applied.contains(&Effect::Applied(Applied::Restored { at: four })));
+    assert!(persisted(&applied));
+    assert_eq!(replaced(&brought_back), None);
+    assert_eq!(
+        brought_back.send(restore()),
+        [Effect::Refused(ErrorCode::NothingToRestore.into())]
+    );
+    assert_eq!(
+        restarted_after(&mut brought_back, one_off, "2026-10-28T02:50:20Z"),
+        [four]
+    );
+
+    // 16:00 is two hours after 14:00, but not after the start that a restart at 14:00 makes.
+    let mut afternoon = soon_before_four();
+    afternoon.run_until("2026-10-28T03:00:00Z");
+    starts_again(&mut afternoon, "2026-10-28T03:00:20Z");
+    afternoon.send(unanswered("2026-10-28T12:50:00Z"));
+    assert_eq!(replaced(&afternoon), None);
+    afternoon.send(unanswered("2026-10-28T13:00:00Z"));
+    assert_eq!(replaced(&afternoon), Some(ts("2026-10-28T15:00:00Z")));
+}
+
+#[test]
+fn a_one_off_whose_time_passed_without_a_server_brings_back_the_restart_it_replaced() {
+    let plan = SchedulePlan {
+        skip: Some(PlannedSkip {
+            at: ts("2026-10-28T03:00:00Z"),
+            by: "ada".to_owned(),
+        }),
+        one_off: Some(PlannedOneOff {
+            at: ts("2026-10-28T02:05:00Z"),
+            by: "ada".to_owned(),
+            replaces: Some(ts("2026-10-28T03:00:00Z")),
+            keeps_next: false,
+            message: None,
+        }),
+        ..SchedulePlan::default()
+    };
+    let mut sim = Sim::restored(paris(&["04:00", "16:00"]), "2026-10-28T02:00:00Z", plan);
+
+    let passed = sim.tick("2026-10-28T02:20:00Z");
+
+    assert!(passed.iter().any(|effect| matches!(
+        effect,
+        Effect::OneOffDropped {
+            reason: DropReason::ServerStopped,
+            restored: Some(at),
+            ..
+        } if *at == ts("2026-10-28T03:00:00Z")
+    )));
+    assert_eq!(sim.state.plan.skip, None);
+    assert_eq!(sim.status().upcoming[0].skipped, None);
+}
+
 #[test]
 fn a_one_off_restart_counts_as_a_start_by_hand() {
     let mut sim = Sim::running(recent_start(120), "2026-10-27T20:00:00Z", "2026-10-28T02:30:00Z");
     sim.send(Input::OneOff {
         at: ts("2026-10-28T02:50:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
     let fired = sim.run_until("2026-10-28T02:50:00Z");
@@ -978,6 +1116,8 @@ fn a_restart_before_a_delayed_time_takes_the_delay_with_it() {
     });
     sim.send(Input::OneOff {
         at: ts("2026-10-28T03:10:00Z"),
+        replace_next: None,
+        message: None,
         by: "grace".to_owned(),
     });
 
@@ -999,16 +1139,160 @@ fn a_restart_before_a_delayed_time_takes_the_delay_with_it() {
     assert_eq!(sim.next(), Some(ts("2026-10-28T15:00:00Z")));
 }
 
+/// The one-off at `at`, for the reason `message`.
+fn planned_for(at: &str, message: Option<&str>) -> Input {
+    Input::OneOff {
+        at: ts(at),
+        replace_next: None,
+        message: message.map(str::to_owned),
+        by: "ada".to_owned(),
+    }
+}
+
+/// What each event of `log` tells the players of the reason, warnings first told by their seconds.
+fn reasons_told(log: &[(Timestamp, Effect)]) -> Vec<(Option<u64>, Option<String>)> {
+    log.iter()
+        .filter_map(|(_, effect)| match effect {
+            Effect::Announce(BridgeEvent::RestartScheduled {
+                seconds_remaining,
+                message,
+                ..
+            }) => Some((Some(*seconds_remaining), message.clone())),
+            Effect::Announce(BridgeEvent::RestartRescheduled { message, .. }) => {
+                Some((None, message.clone()))
+            }
+            Effect::Restart(target) => Some((None, target.message.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_warning_of_a_one_off_and_its_restart_say_why() {
+    let mut sim = Sim::running(paris(&[]), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+
+    let planned = sim.send(planned_for("2026-10-28T09:03:00Z", Some("Garage update")));
+    let mut log: Vec<_> = planned.into_iter().map(|effect| (sim.now, effect)).collect();
+    log.extend(sim.run_until("2026-10-28T09:03:00Z"));
+
+    let why = Some("Garage update".to_owned());
+    assert_eq!(
+        reasons_told(&log),
+        [
+            (Some(180), why.clone()),
+            (Some(120), why.clone()),
+            (Some(60), why.clone()),
+            (None, why),
+        ]
+    );
+}
+
+#[test]
+fn a_one_off_planned_again_keeps_its_reason_until_another_or_an_empty_one_is_given() {
+    let mut sim = Sim::running(paris(&[]), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+    sim.send(planned_for("2026-10-28T09:10:00Z", Some("Garage update")));
+
+    let mut told = Vec::new();
+    for (at, message) in [
+        ("2026-10-28T09:20:00Z", None),
+        ("2026-10-28T09:25:00Z", Some("Bigger garage update")),
+        ("2026-10-28T09:28:00Z", Some("")),
+        ("2026-10-28T09:29:00Z", None),
+    ] {
+        let effects = sim.send(planned_for(at, message));
+        let of_the_plan = sim.status().one_off.unwrap().message;
+        let of_the_entry = effects.iter().find_map(|effect| match effect {
+            Effect::Applied(Applied::Planned { message, .. }) => Some(message.clone()),
+            _ => None,
+        });
+        assert_eq!(of_the_entry, Some(of_the_plan.clone()));
+        for event in events(&effects) {
+            if let BridgeEvent::RestartRescheduled { message, .. }
+            | BridgeEvent::RestartScheduled { message, .. } = event
+            {
+                assert_eq!(message, of_the_plan);
+            }
+        }
+        told.push(of_the_plan);
+    }
+
+    assert_eq!(
+        told,
+        [
+            Some("Garage update".to_owned()),
+            Some("Bigger garage update".to_owned()),
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn a_reason_given_to_the_one_off_planned_moves_nothing_and_goes_with_the_next_warning() {
+    let mut sim = Sim::running(paris(&["04:00"]), "2026-10-27T20:00:00Z", "2026-10-28T02:35:00Z");
+    sim.send(in_place("2026-10-28T02:50:00Z"));
+    let planned = sim.state.plan.one_off.clone().unwrap();
+    let reason = OneOffRequest {
+        in_minutes: None,
+        at: None,
+        replace_next: None,
+        message: Some("Garage update".to_owned()),
+    };
+    let zone = sim.settings.zone.clone();
+    let now = ts("2026-10-28T02:36:00Z");
+    let at = resolve_one_off(&reason, Some(planned.at), &zone, now).unwrap();
+
+    let given = sim.at(
+        &now.to_string(),
+        Input::OneOff {
+            at,
+            replace_next: None,
+            message: Some("Garage update".to_owned()),
+            by: "grace".to_owned(),
+        },
+    );
+    let warned = sim.run_until("2026-10-28T02:40:00Z");
+
+    assert_eq!(at, planned.at);
+    assert_ne!(planned.by, "grace");
+    assert_eq!(events(&given), []);
+    assert!(given.contains(&Effect::Applied(Applied::Planned {
+        at,
+        previous_at: None,
+        replaces: planned.replaces,
+        message: Some("Garage update".to_owned()),
+    })));
+    assert_eq!(
+        sim.state.plan.one_off,
+        Some(PlannedOneOff {
+            message: Some("Garage update".to_owned()),
+            ..planned
+        })
+    );
+    assert_eq!(
+        reasons_told(&warned),
+        [(Some(600), Some("Garage update".to_owned()))]
+    );
+    assert_eq!(
+        resolve_one_off(&reason, None, &zone, now).map_err(|error| error.code),
+        Err(ErrorCode::NoOneOff)
+    );
+}
+
 #[test]
 fn a_one_off_replaces_the_previous_one_and_can_be_cancelled() {
     let mut sim = Sim::running(paris(&["04:00"]), "2026-10-27T20:00:00Z", "2026-10-28T01:00:00Z");
 
     let first = sim.send(Input::OneOff {
         at: ts("2026-10-28T02:00:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
     let second = sim.send(Input::OneOff {
         at: ts("2026-10-28T02:30:00Z"),
+        replace_next: None,
+        message: None,
         by: "grace".to_owned(),
     });
     let next = sim.status().next;
@@ -1016,11 +1300,15 @@ fn a_one_off_replaces_the_previous_one_and_can_be_cancelled() {
 
     assert!(first.contains(&Effect::Applied(Applied::Planned {
         at: ts("2026-10-28T02:00:00Z"),
-        previous_at: None
+        previous_at: None,
+        replaces: None,
+        message: None,
     })));
     assert!(second.contains(&Effect::Applied(Applied::Planned {
         at: ts("2026-10-28T02:30:00Z"),
-        previous_at: Some(ts("2026-10-28T02:00:00Z"))
+        previous_at: Some(ts("2026-10-28T02:00:00Z")),
+        replaces: None,
+        message: None,
     })));
     assert_eq!(
         next,
@@ -1032,10 +1320,366 @@ fn a_one_off_replaces_the_previous_one_and_can_be_cancelled() {
         })
     );
     assert!(cancelled.contains(&Effect::Applied(Applied::Cancelled {
-        at: ts("2026-10-28T02:30:00Z")
+        at: ts("2026-10-28T02:30:00Z"),
+        restored: None,
     })));
     assert!(persisted(&cancelled));
     assert_eq!(sim.next(), Some(ts("2026-10-28T03:00:00Z")));
+}
+
+/// A single restart in place of the schedule's next one.
+fn in_place(at: &str) -> Input {
+    Input::OneOff {
+        at: ts(at),
+        replace_next: Some(true),
+        message: None,
+        by: "ada".to_owned(),
+    }
+}
+
+/// 03:00 in Paris, an hour before the first restart of the day and thirteen before the second.
+fn before_four() -> Sim {
+    Sim::running(
+        paris(&["04:00", "16:00"]),
+        "2026-10-27T20:00:00Z",
+        "2026-10-28T02:00:00Z",
+    )
+}
+
+/// The run that follows a restart, as generation 2.
+fn starts_again(sim: &mut Sim, now: &str) -> Vec<Effect> {
+    let mut effects = sim.server(now, ServerState::Starting, 2, Some(now));
+    effects.extend(sim.server(now, ServerState::Online, 2, Some(now)));
+    effects
+}
+
+fn replaced(sim: &Sim) -> Option<Timestamp> {
+    sim.status().one_off.and_then(|one_off| one_off.replaces)
+}
+
+#[test]
+fn a_one_off_in_place_of_the_next_restart_is_the_only_one_of_the_two_to_happen() {
+    let mut sim = before_four();
+
+    let planned = sim.send(in_place("2026-10-28T02:05:00Z"));
+    let status = sim.status();
+    let fired = sim.run_until("2026-10-28T02:05:00Z");
+    starts_again(&mut sim, "2026-10-28T02:05:20Z");
+    let still_listed = sim.status().upcoming[0].clone();
+    let rest = sim.run_until("2026-10-28T14:00:00Z");
+
+    assert!(planned.contains(&Effect::Applied(Applied::Planned {
+        at: ts("2026-10-28T02:05:00Z"),
+        previous_at: None,
+        replaces: Some(ts("2026-10-28T03:00:00Z")),
+        message: None,
+    })));
+    assert!(persisted(&planned));
+    assert_eq!(
+        events(&planned),
+        [BridgeEvent::RestartScheduled {
+            at: ts("2026-10-28T02:05:00Z").as_millisecond(),
+            seconds_remaining: 300,
+            reason: RestartSource::OneOff,
+            message: None,
+        }],
+        "resources hear of it at once"
+    );
+    assert_eq!(
+        status.one_off.and_then(|one_off| one_off.replaces),
+        Some(ts("2026-10-28T03:00:00Z"))
+    );
+    for upcoming in [&status.upcoming[0], &still_listed] {
+        assert_eq!(upcoming.at, ts("2026-10-28T03:00:00Z"));
+        assert_eq!(upcoming.skipped, Some(Skipped::Manual { by: "ada".to_owned() }));
+    }
+    assert_eq!(restarts(&fired), [ts("2026-10-28T02:05:00Z")]);
+    assert_eq!(restarts(&rest), []);
+    assert_eq!(sim.next(), Some(ts("2026-10-28T15:00:00Z")));
+}
+
+#[test]
+fn a_one_off_later_than_the_announced_restart_it_replaces_moves_it() {
+    let mut sim = announced();
+
+    let planned = sim.at("2026-10-28T02:57:00Z", in_place("2026-10-28T03:07:00Z"));
+    let log = sim.run_until("2026-10-28T03:07:00Z");
+
+    assert_eq!(
+        events(&planned),
+        [
+            BridgeEvent::RestartRescheduled {
+                at: ts("2026-10-28T03:07:00Z").as_millisecond(),
+                previous_at: ts("2026-10-28T03:00:00Z").as_millisecond(),
+                by: "ada".to_owned(),
+                reason: RestartSource::OneOff,
+                message: None,
+            },
+            BridgeEvent::RestartScheduled {
+                at: ts("2026-10-28T03:07:00Z").as_millisecond(),
+                seconds_remaining: 600,
+                reason: RestartSource::OneOff,
+                message: None,
+            },
+        ]
+    );
+    assert_eq!(restarts(&log), [ts("2026-10-28T03:07:00Z")]);
+}
+
+#[test]
+fn cancelling_a_one_off_brings_back_the_restart_it_replaced_while_that_one_is_ahead() {
+    let mut ahead = before_four();
+    let mut passed = before_four();
+    ahead.send(in_place("2026-10-28T02:05:00Z"));
+    passed.send(in_place("2026-10-28T03:10:00Z"));
+    passed.run_until("2026-10-28T03:02:00Z");
+
+    let cancelled = ahead.send(Input::CancelOneOff {
+        by: "grace".to_owned(),
+    });
+    let too_late = passed.send(Input::CancelOneOff {
+        by: "grace".to_owned(),
+    });
+
+    assert!(cancelled.contains(&Effect::Applied(Applied::Cancelled {
+        at: ts("2026-10-28T02:05:00Z"),
+        restored: Some(ts("2026-10-28T03:00:00Z")),
+    })));
+    assert_eq!(ahead.state.plan.skip, None);
+    assert_eq!(ahead.next(), Some(ts("2026-10-28T03:00:00Z")));
+    assert!(too_late.contains(&Effect::Applied(Applied::Cancelled {
+        at: ts("2026-10-28T03:10:00Z"),
+        restored: None,
+    })));
+    assert_eq!(passed.next(), Some(ts("2026-10-28T15:00:00Z")));
+}
+
+#[test]
+fn a_replaced_restart_brought_back_happens_besides_the_one_off() {
+    let mut sim = before_four();
+    sim.send(in_place("2026-10-28T02:30:00Z"));
+
+    sim.send(Input::Restore {
+        by: "grace".to_owned(),
+    });
+    let both = (replaced(&sim), sim.status().upcoming[0].skipped.clone());
+    // Skipped by hand since: not the one-off's to bring back.
+    sim.send(Input::Skip {
+        by: "grace".to_owned(),
+    });
+    let cancelled = sim.send(Input::CancelOneOff { by: "ada".to_owned() });
+
+    assert_eq!(both, (None, None));
+    assert!(cancelled.contains(&Effect::Applied(Applied::Cancelled {
+        at: ts("2026-10-28T02:30:00Z"),
+        restored: None,
+    })));
+    assert_eq!(
+        sim.status().upcoming[0].skipped,
+        Some(Skipped::Manual {
+            by: "grace".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_one_off_that_did_not_happen_brings_back_the_restart_it_replaced() {
+    let mut slept = before_four();
+    let mut refused = before_four();
+    slept.send(in_place("2026-10-28T02:05:00Z"));
+    refused.send(in_place("2026-10-28T02:05:00Z"));
+
+    let late = slept.tick("2026-10-28T02:20:00Z");
+    refused.run_until("2026-10-28T02:05:00Z");
+    refused.send(Input::RestartRefused {
+        reason: Miss::LaunchInvalid,
+    });
+
+    assert_eq!(
+        missed(&late),
+        [Miss::Late {
+            by: SignedDuration::from_mins(15)
+        }]
+    );
+    for sim in [&slept, &refused] {
+        assert_eq!(sim.state.plan.skip, None);
+        assert_eq!(sim.next(), Some(ts("2026-10-28T03:00:00Z")));
+    }
+}
+
+#[test]
+fn a_restart_by_hand_before_the_one_off_leaves_the_one_it_replaced_skipped_when_it_comes_soon_after() {
+    let mut sim = before_four();
+    sim.settings.stored.skip_after_start = 120;
+    sim.send(in_place("2026-10-28T02:30:00Z"));
+
+    let restarted = starts_again(&mut sim, "2026-10-28T02:10:00Z");
+    let rest = sim.run_until("2026-10-28T14:00:00Z");
+
+    assert!(restarted.iter().any(|effect| matches!(
+        effect,
+        Effect::OneOffDropped {
+            reason: DropReason::ServerRestarted,
+            restored: Some(_),
+            ..
+        }
+    )));
+    assert!(restarted.contains(&Effect::AutoSkipped {
+        at: ts("2026-10-28T03:00:00Z"),
+        started_at: ts("2026-10-28T02:10:00Z"),
+    }));
+    assert_eq!(restarts(&rest), []);
+}
+
+#[test]
+fn a_crash_long_before_the_restart_a_one_off_replaced_brings_that_one_back() {
+    let mut sim = Sim::running(paris(&["04:00"]), "2026-10-27T02:00:00Z", "2026-10-27T19:00:00Z");
+    sim.send(in_place("2026-10-27T22:00:00Z"));
+
+    let crashed = starts_again(&mut sim, "2026-10-27T19:30:00Z");
+    let next = sim.next();
+    let rest = sim.run_until("2026-10-28T03:00:00Z");
+
+    assert!(crashed.iter().any(|effect| matches!(
+        effect,
+        Effect::OneOffDropped { restored: Some(at), .. } if *at == ts("2026-10-28T03:00:00Z")
+    )));
+    assert!(persisted(&crashed));
+    assert_eq!(next, Some(ts("2026-10-28T03:00:00Z")));
+    assert_eq!(restarts(&rest), [ts("2026-10-28T03:00:00Z")]);
+}
+
+#[test]
+fn a_stop_by_hand_brings_back_the_restart_the_one_off_of_its_run_replaced() {
+    let mut sim = before_four();
+    sim.send(in_place("2026-10-28T02:30:00Z"));
+
+    let stopped = sim.server("2026-10-28T02:10:00Z", ServerState::Stopped, 1, None);
+
+    assert!(stopped.iter().any(|effect| matches!(
+        effect,
+        Effect::OneOffDropped {
+            reason: DropReason::ServerStopped,
+            restored: Some(_),
+            ..
+        }
+    )));
+    assert_eq!(sim.state.plan.skip, None);
+}
+
+#[test]
+fn planning_again_keeps_or_gives_back_what_the_one_off_replaced_as_asked() {
+    let again = |replace_next| Input::OneOff {
+        at: ts("2026-10-28T02:45:00Z"),
+        replace_next,
+        message: None,
+        by: "grace".to_owned(),
+    };
+    for (replace_next, by) in [
+        (None, Some("ada")),
+        (Some(true), Some("grace")),
+        (Some(false), None),
+    ] {
+        let mut sim = before_four();
+        sim.send(in_place("2026-10-28T02:30:00Z"));
+
+        sim.send(again(replace_next));
+
+        let kept = by.map(|_| ts("2026-10-28T03:00:00Z"));
+        assert_eq!(replaced(&sim), kept, "{replace_next:?}");
+        assert_eq!(
+            sim.state.plan.skip,
+            by.map(|by| PlannedSkip {
+                at: ts("2026-10-28T03:00:00Z"),
+                by: by.to_owned(),
+            }),
+            "{replace_next:?}"
+        );
+    }
+}
+
+#[test]
+fn a_one_off_replaces_nothing_when_the_next_restart_would_not_happen_anyway() {
+    let mut skipped = before_four();
+    skipped.send(Input::Skip {
+        by: "grace".to_owned(),
+    });
+    let recent = Sim::running(recent_start(120), "2026-10-28T02:00:00Z", "2026-10-28T02:10:00Z");
+    let mut off = before_four();
+    off.settings.stored.enabled = false;
+
+    for (case, mut sim) in [("skipped", skipped), ("recent start", recent), ("off", off)] {
+        let before = sim.state.plan.skip.clone();
+
+        sim.send(in_place("2026-10-28T02:30:00Z"));
+        let planned = replaced(&sim);
+        sim.send(Input::CancelOneOff { by: "ada".to_owned() });
+
+        assert_eq!(planned, None, "{case}");
+        assert_eq!(sim.state.plan.skip, before, "{case}");
+    }
+}
+
+#[test]
+fn a_one_off_in_place_of_a_restart_stays_before_the_one_after() {
+    let mut sim = Sim::running(
+        paris(&["04:00", "05:00"]),
+        "2026-10-27T20:00:00Z",
+        "2026-10-28T02:30:00Z",
+    );
+
+    let past_the_next = sim.send(in_place("2026-10-28T04:00:00Z"));
+    let just_before = sim.send(in_place("2026-10-28T03:59:00Z"));
+
+    assert!(matches!(past_the_next.as_slice(), [Effect::Refused(error)]
+        if error.code == ErrorCode::OneOffTooLate && error.params["maxMinutes"] == 89));
+    assert!(persisted(&just_before));
+    assert_eq!(sim.next(), Some(ts("2026-10-28T03:59:00Z")));
+}
+
+#[test]
+fn a_skip_of_a_later_restart_is_never_lost_to_another() {
+    let mut sim = before_four();
+    sim.send(Input::Skip { by: "ada".to_owned() });
+    sim.settings.stored.times.insert(0, "03:30".to_owned());
+    sim.send(Input::Settings { by: "ada".to_owned() });
+    let before = sim.state.clone();
+
+    let by_hand = sim.send(Input::Skip { by: "ada".to_owned() });
+    let for_a_one_off = sim.send(in_place("2026-10-28T02:05:00Z"));
+
+    assert_eq!(refusal(&by_hand), Some(ErrorCode::AlreadySkipped));
+    assert_eq!(refusal(&for_a_one_off), Some(ErrorCode::AlreadySkipped));
+    assert_eq!(sim.state, before);
+}
+
+#[test]
+fn a_delayed_restart_a_one_off_replaced_comes_back_at_its_delayed_time() {
+    let mut sim = before_four();
+    sim.send(Input::Delay {
+        minutes: 30,
+        by: "ada".to_owned(),
+    });
+    sim.at("2026-10-28T03:10:00Z", in_place("2026-10-28T03:20:00Z"));
+    let planned = replaced(&sim);
+
+    sim.send(Input::CancelOneOff { by: "ada".to_owned() });
+
+    assert_eq!(planned, Some(ts("2026-10-28T03:00:00Z")), "by its own time");
+    assert_eq!(sim.next(), Some(ts("2026-10-28T03:30:00Z")));
+}
+
+#[test]
+fn a_one_off_replaces_the_restart_of_an_interval_which_then_starts_over() {
+    let mut sim = Sim::running(interval(360), "2026-10-28T00:00:00Z", "2026-10-28T05:55:00Z");
+
+    sim.send(in_place("2026-10-28T06:05:00Z"));
+    let log = sim.run_until("2026-10-28T06:05:00Z");
+    starts_again(&mut sim, "2026-10-28T06:05:20Z");
+
+    assert_eq!(restarts(&log), [ts("2026-10-28T06:05:00Z")]);
+    assert_eq!(sim.state.plan.skip, None);
+    assert_eq!(sim.next(), Some(ts("2026-10-28T12:05:20Z")));
 }
 
 #[test]
@@ -1069,6 +1713,8 @@ fn actions_that_do_not_apply_are_refused_and_change_nothing() {
     );
     sim.send(Input::OneOff {
         at: ts("2026-10-28T02:00:00Z"),
+        replace_next: None,
+        message: None,
         by: by(),
     });
     assert_eq!(
@@ -1082,6 +1728,8 @@ fn actions_that_do_not_apply_are_refused_and_change_nothing() {
     assert_eq!(
         refusal(&stopped.send(Input::OneOff {
             at: ts("2026-10-28T02:00:00Z"),
+            replace_next: None,
+            message: None,
             by: by()
         })),
         Some(ErrorCode::ServerNotRunning)
@@ -1100,6 +1748,8 @@ fn a_one_off_is_refused_while_the_server_stops_rather_than_dropped_by_the_stop()
 
     let planned = sim.send(Input::OneOff {
         at: ts("2026-10-28T03:00:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -1119,6 +1769,8 @@ fn a_one_off_is_refused_while_the_server_hangs_rather_than_dropped_with_the_run_
 
     let planned = sim.send(Input::OneOff {
         at: ts("2026-10-28T03:00:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -1157,6 +1809,7 @@ fn a_delay_of_an_announced_restart_reschedules_it_then_announces_the_nearest_tie
                 previous_at: ts("2026-10-28T03:00:00Z").as_millisecond(),
                 by: "ada".to_owned(),
                 reason: RestartSource::Schedule,
+                message: None,
             },
             scheduled("2026-10-28T03:15:00Z", 19 * 60),
         ]
@@ -1171,6 +1824,8 @@ fn a_one_off_before_the_announced_restart_reschedules_it() {
         "2026-10-28T02:56:00Z",
         Input::OneOff {
             at: ts("2026-10-28T02:58:00Z"),
+            replace_next: None,
+            message: None,
             by: "grace".to_owned(),
         },
     );
@@ -1183,11 +1838,13 @@ fn a_one_off_before_the_announced_restart_reschedules_it() {
                 previous_at: ts("2026-10-28T03:00:00Z").as_millisecond(),
                 by: "grace".to_owned(),
                 reason: RestartSource::OneOff,
+                message: None,
             },
             BridgeEvent::RestartScheduled {
                 at: ts("2026-10-28T02:58:00Z").as_millisecond(),
                 seconds_remaining: 120,
                 reason: RestartSource::OneOff,
+                message: None,
             },
         ]
     );
@@ -1247,6 +1904,8 @@ fn changes_before_any_announcement_tell_resources_nothing() {
     let skip = sim.send(Input::Skip { by: "ada".to_owned() });
     let one_off = sim.send(Input::OneOff {
         at: ts("2026-10-28T05:00:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -1384,7 +2043,7 @@ fn a_skipped_delayed_restart_is_forgotten_once_its_delayed_time_passes() {
 #[test]
 fn a_plan_read_back_after_observer_restarted_still_fires_the_one_off_the_skip_and_the_delay() {
     let plan = SchedulePlan {
-        skip: Some(PlannedRestart {
+        skip: Some(PlannedSkip {
             at: ts("2026-10-28T03:00:00Z"),
             by: "ada".to_owned(),
         }),
@@ -1393,9 +2052,12 @@ fn a_plan_read_back_after_observer_restarted_still_fires_the_one_off_the_skip_an
             to: ts("2026-10-28T09:20:00Z"),
             by: "grace".to_owned(),
         }),
-        one_off: Some(PlannedRestart {
+        one_off: Some(PlannedOneOff {
             at: ts("2026-10-28T02:30:00Z"),
             by: "ada".to_owned(),
+            replaces: Some(ts("2026-10-28T03:00:00Z")),
+            keeps_next: false,
+            message: None,
         }),
         settled: Some(ts("2026-10-27T15:00:00Z")),
     };
@@ -1414,6 +2076,7 @@ fn a_plan_read_back_after_observer_restarted_still_fires_the_one_off_the_skip_an
         Some("2026-10-28T02:00:01Z"),
     );
 
+    let read_back = replaced(&sim);
     let one_off = sim.run_until("2026-10-28T02:30:00Z");
     sim.server(
         "2026-10-28T02:30:20Z",
@@ -1429,6 +2092,7 @@ fn a_plan_read_back_after_observer_restarted_still_fires_the_one_off_the_skip_an
     );
     let rest = sim.run_until("2026-10-28T10:00:00Z");
 
+    assert_eq!(read_back, Some(ts("2026-10-28T03:00:00Z")));
     assert_eq!(restarts(&one_off), [ts("2026-10-28T02:30:00Z")]);
     assert_eq!(
         restarts(&rest),
@@ -1440,9 +2104,12 @@ fn a_plan_read_back_after_observer_restarted_still_fires_the_one_off_the_skip_an
 #[test]
 fn the_first_run_seen_keeps_a_read_back_one_off_and_the_next_drops_it() {
     let plan = SchedulePlan {
-        one_off: Some(PlannedRestart {
+        one_off: Some(PlannedOneOff {
             at: ts("2026-10-28T05:00:00Z"),
             by: "ada".to_owned(),
+            replaces: None,
+            keeps_next: false,
+            message: None,
         }),
         ..SchedulePlan::default()
     };
@@ -1474,7 +2141,7 @@ fn the_first_run_seen_keeps_a_read_back_one_off_and_the_next_drops_it() {
             .any(|effect| matches!(effect, Effect::OneOffDropped { .. }))
     );
     assert!(second.iter().any(|effect| matches!(effect,
-        Effect::OneOffDropped { one_off, reason: DropReason::ServerRestarted } if one_off.by == "ada")));
+        Effect::OneOffDropped { one_off, reason: DropReason::ServerRestarted, .. } if one_off.by == "ada")));
     assert!(persisted(&second));
 }
 
@@ -1483,6 +2150,8 @@ fn a_stop_by_hand_drops_the_one_off_of_its_run() {
     let mut sim = Sim::running(paris(&[]), "2026-10-27T20:00:00Z", "2026-10-28T01:00:00Z");
     sim.send(Input::OneOff {
         at: ts("2026-10-28T02:00:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -1542,15 +2211,19 @@ fn a_one_off_at_a_wall_time_is_the_first_such_time_at_least_a_minute_ahead() {
         let request = OneOffRequest {
             in_minutes: None,
             at: Some(time.to_owned()),
+            replace_next: None,
+            message: None,
         };
-        resolve_one_off(&request, &zone, ts(now)).map_err(|error| error.code)
+        resolve_one_off(&request, None, &zone, ts(now)).map_err(|error| error.code)
     };
     let within = |count: u32| {
         let request = OneOffRequest {
             in_minutes: Some(count),
             at: None,
+            replace_next: None,
+            message: None,
         };
-        resolve_one_off(&request, &zone, ts("2026-10-28T08:59:59.7Z")).map_err(|error| error.code)
+        resolve_one_off(&request, None, &zone, ts("2026-10-28T08:59:59.7Z")).map_err(|error| error.code)
     };
 
     assert_eq!(
@@ -1574,9 +2247,11 @@ fn a_one_off_at_a_wall_time_is_the_first_such_time_at_least_a_minute_ahead() {
     let both = OneOffRequest {
         in_minutes: Some(5),
         at: Some("04:00".to_owned()),
+        replace_next: None,
+        message: None,
     };
     assert_eq!(
-        resolve_one_off(&both, &zone, ts("2026-10-28T09:00:00Z")).map_err(|error| error.code),
+        resolve_one_off(&both, None, &zone, ts("2026-10-28T09:00:00Z")).map_err(|error| error.code),
         Err(ErrorCode::InvalidRequest)
     );
 }
@@ -1588,8 +2263,10 @@ fn a_one_off_at_a_wall_time_the_clock_repeats_takes_the_pass_still_ahead() {
         let request = OneOffRequest {
             in_minutes: None,
             at: Some(time.to_owned()),
+            replace_next: None,
+            message: None,
         };
-        resolve_one_off(&request, &zone, ts(now)).unwrap()
+        resolve_one_off(&request, None, &zone, ts(now)).unwrap()
     };
 
     assert_eq!(
@@ -1713,6 +2390,8 @@ fn the_empty_rule_leaves_a_planned_single_restart_alone() {
     online(&mut sim, "2026-10-28T01:00:00Z", Some(0));
     sim.send(Input::OneOff {
         at: ts("2026-10-28T01:30:00Z"),
+        replace_next: None,
+        message: None,
         by: "ada".to_owned(),
     });
 
@@ -1776,6 +2455,7 @@ fn memory_past_the_limit_for_a_minute_plans_one_restart_ten_minutes_ahead_with_i
                 at: ts("2026-10-28T09:11:00Z").as_millisecond(),
                 seconds_remaining: 600,
                 reason: RestartSource::OneOff,
+                message: None,
             }),
             Effect::Persist,
         ]
@@ -1786,6 +2466,8 @@ fn memory_past_the_limit_for_a_minute_plans_one_restart_ten_minutes_ahead_with_i
             at: ts("2026-10-28T09:11:00Z"),
             by: OBSERVER.to_owned(),
             memory: Some(memory),
+            replaces: None,
+            message: None,
         })
     );
     let log = sim.run_until("2026-10-28T09:11:00Z");
@@ -1825,7 +2507,8 @@ fn a_run_gets_one_memory_restart_which_staff_may_cancel() {
     let later = samples(&mut sim, "2026-10-28T09:02:05Z", 300, 10 * GIB);
 
     assert!(cancelled.contains(&Effect::Applied(Applied::Cancelled {
-        at: ts("2026-10-28T09:11:00Z")
+        at: ts("2026-10-28T09:11:00Z"),
+        restored: None,
     })));
     assert_eq!(planned(&later), []);
     assert_eq!(sim.status().one_off, None);
@@ -1902,12 +2585,9 @@ fn no_memory_restart_is_planned_with_a_restart_due_within_ten_minutes_the_rule_o
 }
 
 #[test]
-fn a_memory_restart_comes_in_place_of_a_later_single_restart() {
+fn a_memory_restart_comes_in_place_of_a_later_single_restart_and_of_what_that_one_replaced() {
     let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
-    sim.send(Input::OneOff {
-        at: ts("2026-10-28T10:00:00Z"),
-        by: "ada".to_owned(),
-    });
+    sim.send(in_place("2026-10-28T10:00:00Z"));
 
     let log = samples(&mut sim, "2026-10-28T09:00:00Z", 60, 9 * GIB);
 
@@ -1916,15 +2596,13 @@ fn a_memory_restart_comes_in_place_of_a_later_single_restart() {
         Effect::MemoryPlanned { previous_at: Some(previous), .. } if *previous == ts("2026-10-28T10:00:00Z")
     )));
     assert_eq!(sim.next(), Some(ts("2026-10-28T09:11:00Z")));
+    assert_eq!(replaced(&sim), Some(ts("2026-10-28T15:00:00Z")));
 }
 
 #[test]
 fn resources_that_heard_of_a_single_restart_hear_that_the_memory_one_comes_in_its_place() {
     let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
-    let planned = sim.send(Input::OneOff {
-        at: ts("2026-10-28T09:20:00Z"),
-        by: "ada".to_owned(),
-    });
+    let planned = sim.send(planned_for("2026-10-28T09:20:00Z", Some("Garage update")));
     assert!(
         planned
             .iter()
@@ -1941,6 +2619,7 @@ fn resources_that_heard_of_a_single_restart_hear_that_the_memory_one_comes_in_it
                 previous_at: ts("2026-10-28T09:20:00Z").as_millisecond(),
                 by: OBSERVER.to_owned(),
                 reason: RestartSource::OneOff,
+                message: None,
             })),
         "{log:?}"
     );

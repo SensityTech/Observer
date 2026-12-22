@@ -10,7 +10,7 @@ use jiff::{SignedDuration, Timestamp, Unit};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::schedule::{
     Delayed, MIN_GAP_MINUTES, MemoryRestart, NextRestart, Occurrence, OneOffRequest, OneOffRestart,
-    PlannedDelay, PlannedRestart, RestartSource, ScheduleMode, SchedulePlan, ScheduleSettings,
+    PlannedDelay, PlannedOneOff, PlannedSkip, RestartSource, ScheduleMode, SchedulePlan, ScheduleSettings,
     ScheduleStatus, Skipped, parse_time,
 };
 use observer_domain::server::ServerState;
@@ -24,6 +24,8 @@ const MAX_DELAY: SignedDuration = SignedDuration::from_hours(12);
 pub(crate) const MAX_DELAY_MINUTES: u32 = 720;
 pub(crate) const MAX_ONE_OFF_MINUTES: u32 = 1440;
 const UPCOMING: usize = 5;
+/// About what a restart takes: the start it makes comes that long after its time.
+const RESTART_TAKES: SignedDuration = SignedDuration::from_secs(30);
 /// Who the bridge's events name for what the schedule does by itself.
 pub(crate) const OBSERVER: &str = "observer";
 /// How long FXServer's memory stays past the limit before a restart is planned: one sample past it
@@ -73,6 +75,12 @@ pub(crate) struct Target {
     pub occurrence: Timestamp,
     /// Who planned the one-off, or delayed the occurrence.
     pub by: Option<String>,
+    /// The occurrence skipped for the one-off.
+    pub replaces: Option<Timestamp>,
+    /// The next occurrence is wanted besides the one-off.
+    pub keeps_next: bool,
+    /// Why the one-off happens, for the players.
+    pub message: Option<String>,
 }
 
 impl Target {
@@ -89,6 +97,20 @@ impl Target {
 struct AutoSkip {
     at: Timestamp,
     started_at: Timestamp,
+}
+
+fn dropped(target: Target, reason: DropReason, restored: Option<Timestamp>) -> Effect {
+    Effect::OneOffDropped {
+        one_off: PlannedOneOff {
+            at: target.at,
+            by: target.made_by().to_owned(),
+            replaces: target.replaces,
+            keeps_next: target.keeps_next,
+            message: target.message,
+        },
+        reason,
+        restored,
+    }
 }
 
 /// FXServer's memory past the limit, from `since` to the latest sample.
@@ -163,6 +185,9 @@ pub(crate) enum Input {
     /// Already resolved to an instant by [`resolve_one_off`].
     OneOff {
         at: Timestamp,
+        /// As [`OneOffRequest`] has them.
+        replace_next: Option<bool>,
+        message: Option<String>,
         by: String,
     },
     CancelOneOff {
@@ -210,10 +235,16 @@ pub(crate) enum Applied {
     },
     Planned {
         at: Timestamp,
+        /// The time of the one planned before, when this one has another.
         previous_at: Option<Timestamp>,
+        /// The occurrence of the schedule skipped for it.
+        replaces: Option<Timestamp>,
+        message: Option<String>,
     },
     Cancelled {
         at: Timestamp,
+        /// The occurrence that was skipped for it, back in the schedule.
+        restored: Option<Timestamp>,
     },
 }
 
@@ -241,12 +272,14 @@ pub(crate) enum Effect {
         previous_at: Option<Timestamp>,
     },
     OneOffDropped {
-        one_off: PlannedRestart,
+        one_off: PlannedOneOff,
         reason: DropReason,
+        /// The occurrence that was skipped for it, back in the schedule.
+        restored: Option<Timestamp>,
     },
     /// What a settings change took away: a skip or a delay of an occurrence it removed.
     Dropped {
-        skip: Option<PlannedRestart>,
+        skip: Option<PlannedSkip>,
         delay: Option<PlannedDelay>,
     },
     /// `settled` was too far ahead to trust, and was dropped.
@@ -291,27 +324,32 @@ pub(crate) fn step(
         Input::Tick => Ok(None),
         Input::Settings { by } => Ok(Some((by, Change::Removed, None))),
         Input::Server(view) => {
-            state.observe(view, settings, &mut effects);
+            state.observe(view, settings, now, &mut effects);
             Ok(None)
         }
         Input::Skip { by } => state
             .skip(settings, now, &by)
             .map(|applied| Some((by, Change::Removed, Some(applied)))),
         Input::Restore { by } => state
-            .restore(now)
+            .restore(settings, now)
             .map(|applied| Some((by, Change::Moved, Some(applied)))),
         Input::Delay { minutes, by } => state
             .delay(settings, now, minutes, &by)
             .map(|applied| Some((by, Change::Moved, Some(applied)))),
-        Input::OneOff { at, by } => state
-            .plan_one_off(at, &by)
+        Input::OneOff {
+            at,
+            replace_next,
+            message,
+            by,
+        } => state
+            .plan_one_off(settings, now, at, replace_next, message, &by)
             .map(|applied| Some((by, Change::Moved, Some(applied)))),
         Input::CancelOneOff { by } => state
-            .cancel_one_off()
+            .cancel_one_off(now)
             .map(|applied| Some((by, Change::Removed, Some(applied)))),
         Input::RestartRefused { reason } => {
             if let Some(asked) = state.asked.take() {
-                state.miss(asked.target, reason, &mut effects);
+                state.miss(asked.target, reason, now, &mut effects);
             }
             Ok(None)
         }
@@ -399,15 +437,21 @@ pub(crate) fn status(state: &State, settings: &Settings, now: Timestamp) -> Sche
                 .memory_one_off
                 .filter(|(at, _)| *at == one_off.at && one_off.by == OBSERVER)
                 .map(|(_, memory)| memory),
+            replaces: one_off
+                .replaces
+                .or_else(|| state.skipped_by_start(settings, one_off)),
+            message: one_off.message.clone(),
         }),
     }
 }
 
 /// When a single restart asked for in minutes, or at a wall time, happens: the first such time in
 /// `zone` at least a minute ahead, today or tomorrow, either pass of a time the clock change
-/// repeats. Minutes count to the nearest second.
+/// repeats. Minutes count to the nearest second. Asked for neither, it keeps the time of the one
+/// `planned`.
 pub(crate) fn resolve_one_off(
     request: &OneOffRequest,
+    planned: Option<Timestamp>,
     zone: &TimeZone,
     now: Timestamp,
 ) -> Result<Timestamp, ApiError> {
@@ -433,6 +477,7 @@ pub(crate) fn resolve_one_off(
             }
             Err(ErrorCode::InvalidRequest.into())
         }
+        (None, None) => planned.ok_or_else(|| ErrorCode::NoOneOff.into()),
         _ => Err(ErrorCode::InvalidRequest.into()),
     }
 }
@@ -449,32 +494,34 @@ struct Candidate {
 }
 
 impl State {
-    fn observe(&mut self, view: ServerView, settings: &Settings, effects: &mut Vec<Effect>) {
+    fn observe(&mut self, view: ServerView, settings: &Settings, now: Timestamp, effects: &mut Vec<Effect>) {
         if matches!(view.state, ServerState::Stopped | ServerState::CrashLoop) {
             // A restart asked of the supervisor that ends here never started its run: a stop
             // overtook it, or its start failed. The next start is someone else's.
             self.asked = None;
             if self.one_off_run.is_some() {
-                self.drop_one_off(DropReason::ServerStopped, effects);
+                self.drop_one_off(DropReason::ServerStopped, now, effects);
             }
         }
         if let Some(started_at) = view.started_at
             && self.run != Some(view.generation)
         {
             let asked = self.asked.take_if(|asked| view.generation > asked.generation);
-            let by_schedule = asked.is_some_and(|asked| asked.target.source == RestartSource::Schedule);
+            let keeps_next = asked.is_some_and(|asked| {
+                asked.target.source == RestartSource::Schedule || asked.target.keeps_next
+            });
             self.run = Some(view.generation);
             self.warned.clear();
             if self.plan.one_off.is_some() {
                 match self.one_off_run {
                     None => self.one_off_run = Some(view.generation),
                     Some(generation) if generation != view.generation => {
-                        self.drop_one_off(DropReason::ServerRestarted, effects);
+                        self.drop_one_off(DropReason::ServerRestarted, now, effects);
                     }
                     Some(_) => {}
                 }
             }
-            self.auto_skip = if by_schedule {
+            self.auto_skip = if keeps_next {
                 None
             } else {
                 self.recent_start(settings, started_at)
@@ -489,10 +536,17 @@ impl State {
         self.server = Some(view);
     }
 
-    fn drop_one_off(&mut self, reason: DropReason, effects: &mut Vec<Effect>) {
+    /// Before `auto_skip` is worked out: what it was planned in place of is then skipped, or not, as
+    /// any restart that comes soon after a start.
+    fn drop_one_off(&mut self, reason: DropReason, now: Timestamp, effects: &mut Vec<Effect>) {
         self.one_off_run = None;
         if let Some(one_off) = self.plan.one_off.take() {
-            effects.push(Effect::OneOffDropped { one_off, reason });
+            let restored = self.give_back(one_off.replaces, now);
+            effects.push(Effect::OneOffDropped {
+                one_off,
+                reason,
+                restored,
+            });
         }
     }
 
@@ -511,31 +565,69 @@ impl State {
         (soon && !skipped && !settled).then_some(AutoSkip { at, started_at })
     }
 
+    /// The occurrence the start a one-off makes will skip, and that the last start did not skip
+    /// already, while the one-off is what comes next.
+    fn skipped_by_start(&self, settings: &Settings, one_off: &PlannedOneOff) -> Option<Timestamp> {
+        let next = self
+            .armed
+            .as_ref()
+            .is_some_and(|target| target.source == RestartSource::OneOff);
+        if !next || one_off.keeps_next {
+            return None;
+        }
+        self.recent_start(settings, one_off.at + RESTART_TAKES)
+            .map(|skip| skip.at)
+            .filter(|at| self.auto_skip.is_none_or(|skip| skip.at != *at))
+    }
+
     fn skip(&mut self, settings: &Settings, now: Timestamp, by: &str) -> Result<Applied, ApiError> {
         let first = self
             .candidates(settings, now)
             .into_iter()
             .find(|candidate| !matches!(candidate.skipped, Some(Skipped::RecentStart { .. })))
             .ok_or(ErrorCode::NothingToSkip)?;
-        if first.skipped.is_some() {
-            return Err(ErrorCode::AlreadySkipped.into());
-        }
-        // A delay is kept with the skip: restoring brings the restart back at its delayed time.
-        self.plan.skip = Some(PlannedRestart {
-            at: first.occurrence,
-            by: by.to_owned(),
-        });
+        self.skip_occurrence(first.occurrence, by)?;
         Ok(Applied::Skipped { at: first.occurrence })
     }
 
-    fn restore(&mut self, now: Timestamp) -> Result<Applied, ApiError> {
-        let ends = self.skip_ends();
-        let skip = self
-            .plan
-            .skip
-            .take_if(|_| ends.is_some_and(|ends| ends > now))
+    /// One at a time. A delay is kept with the skip: restoring brings the restart back at its
+    /// delayed time.
+    fn skip_occurrence(&mut self, occurrence: Timestamp, by: &str) -> Result<(), ApiError> {
+        if self.plan.skip.is_some() {
+            return Err(ErrorCode::AlreadySkipped.into());
+        }
+        self.plan.skip = Some(PlannedSkip {
+            at: occurrence,
+            by: by.to_owned(),
+        });
+        Ok(())
+    }
+
+    fn restore(&mut self, settings: &Settings, now: Timestamp) -> Result<Applied, ApiError> {
+        let at = self
+            .unskip(now)
+            .or_else(|| self.skipped_by_start(settings, self.plan.one_off.as_ref()?))
             .ok_or(ErrorCode::NothingToRestore)?;
-        Ok(Applied::Restored { at: skip.at })
+        if let Some(one_off) = &mut self.plan.one_off {
+            one_off.keeps_next = true;
+        }
+        Ok(Applied::Restored { at })
+    }
+
+    /// Takes the skip back while the restart it skips is still ahead.
+    fn unskip(&mut self, now: Timestamp) -> Option<Timestamp> {
+        let ends = self.skip_ends()?;
+        self.plan.skip.take_if(|_| ends > now).map(|skip| skip.at)
+    }
+
+    /// Brings back the restart a one-off that will not happen was planned in place of.
+    fn give_back(&mut self, replaced: Option<Timestamp>, now: Timestamp) -> Option<Timestamp> {
+        let skip = self.plan.skip.as_ref()?;
+        if Some(skip.at) == replaced {
+            self.unskip(now)
+        } else {
+            None
+        }
     }
 
     /// When the skipped restart would have happened: its occurrence, or the time it was delayed to.
@@ -584,7 +676,15 @@ impl State {
         })
     }
 
-    fn plan_one_off(&mut self, at: Timestamp, by: &str) -> Result<Applied, ApiError> {
+    fn plan_one_off(
+        &mut self,
+        settings: &Settings,
+        now: Timestamp,
+        at: Timestamp,
+        replace_next: Option<bool>,
+        message: Option<String>,
+        by: &str,
+    ) -> Result<Applied, ApiError> {
         let view = self
             .server
             .as_ref()
@@ -596,24 +696,80 @@ impl State {
             return Err(ErrorCode::ServerStopping.into());
         }
         self.one_off_run = view.started_at.map(|_| view.generation);
-        let previous = self.plan.one_off.replace(PlannedRestart {
+        let previous = self.plan.one_off.take();
+        let mut replaces = previous.as_ref().and_then(|previous| previous.replaces);
+        let mut keeps_next = previous.as_ref().is_some_and(|previous| previous.keeps_next);
+        if let Some(replace_next) = replace_next {
+            self.give_back(replaces, now);
+            keeps_next = !replace_next;
+            replaces = if replace_next {
+                self.skip_for_one_off(settings, now, by)?
+            } else {
+                None
+            };
+        }
+        // The one after would restart the server first, and take the one-off with it.
+        if let Some(following) = replaces.and_then(|replaced| self.following(settings, replaced)) {
+            let limit = following - SignedDuration::from_mins(1);
+            if at > limit {
+                let left = limit.duration_since(now).as_mins().max(0);
+                return Err(ApiError::new(ErrorCode::OneOffTooLate).with("maxMinutes", left));
+            }
+        }
+        let message = message
+            .or_else(|| previous.as_ref().and_then(|previous| previous.message.clone()))
+            .filter(|message| !message.is_empty());
+        // Left at its time, it stays the one of who planned it, Observer included.
+        let (previous_at, by) = match previous {
+            Some(previous) if previous.at == at => (None, previous.by),
+            previous => (previous.map(|previous| previous.at), by.to_owned()),
+        };
+        self.plan.one_off = Some(PlannedOneOff {
             at,
-            by: by.to_owned(),
+            by,
+            replaces,
+            keeps_next,
+            message: message.clone(),
         });
         Ok(Applied::Planned {
             at,
-            previous_at: previous.map(|previous| previous.at),
+            previous_at,
+            replaces,
+            message,
         })
     }
 
-    fn cancel_one_off(&mut self) -> Result<Applied, ApiError> {
+    /// Skips the schedule's next restart for a one-off; `None` when it has none, or when that one
+    /// will not happen anyway.
+    fn skip_for_one_off(
+        &mut self,
+        settings: &Settings,
+        now: Timestamp,
+        by: &str,
+    ) -> Result<Option<Timestamp>, ApiError> {
+        let Some(next) = self
+            .candidates(settings, now)
+            .into_iter()
+            .next()
+            .filter(|next| next.skipped.is_none())
+        else {
+            return Ok(None);
+        };
+        self.skip_occurrence(next.occurrence, by)?;
+        Ok(Some(next.occurrence))
+    }
+
+    fn cancel_one_off(&mut self, now: Timestamp) -> Result<Applied, ApiError> {
         let one_off = self.plan.one_off.take().ok_or(ErrorCode::NoOneOff)?;
         self.one_off_run = None;
-        Ok(Applied::Cancelled { at: one_off.at })
+        Ok(Applied::Cancelled {
+            at: one_off.at,
+            restored: self.give_back(one_off.replaces, now),
+        })
     }
 
     /// Drops a skip or a delay whose occurrence the schedule no longer has.
-    fn drop_stale(&mut self, settings: &Settings) -> (Option<PlannedRestart>, Option<PlannedDelay>) {
+    fn drop_stale(&mut self, settings: &Settings) -> (Option<PlannedSkip>, Option<PlannedDelay>) {
         let skip_stale = self
             .plan
             .skip
@@ -652,6 +808,12 @@ impl State {
         if let Some(skip) = self.auto_skip.take_if(|skip| skip.at <= now) {
             self.settle(skip.at);
         }
+        // A one-off stands in for a restart only while that one is skipped: restored, gone from the
+        // schedule or past its time, it is no longer the one-off's to give back.
+        let skipped = self.plan.skip.as_ref().map(|skip| skip.at);
+        if let Some(one_off) = &mut self.plan.one_off {
+            one_off.replaces.take_if(|replaced| Some(*replaced) != skipped);
+        }
         // A restart settles every occurrence whose own time passed, a delayed one included: what
         // it was delayed for is done.
         let settled = self.plan.settled;
@@ -677,20 +839,19 @@ impl State {
         let state = self.server.as_ref().map(|view| view.state);
         let late = now.duration_since(target.at);
         match state {
-            None | Some(ServerState::Stopped | ServerState::CrashLoop) => {}
+            None | Some(ServerState::Stopped | ServerState::CrashLoop) => {
+                if target.source == RestartSource::OneOff {
+                    let restored = self.give_back(target.replaces, now);
+                    effects.push(dropped(target, DropReason::ServerStopped, restored));
+                }
+            }
             // A restart is under way already: what this one was for is done.
             _ if self.asked.is_some() => {
                 if target.source == RestartSource::OneOff {
-                    effects.push(Effect::OneOffDropped {
-                        one_off: PlannedRestart {
-                            at: target.at,
-                            by: target.made_by().to_owned(),
-                        },
-                        reason: DropReason::ServerRestarted,
-                    });
+                    effects.push(dropped(target, DropReason::ServerRestarted, None));
                 }
             }
-            _ if late > GRACE => self.miss(target, Miss::Late { by: late }, effects),
+            _ if late > GRACE => self.miss(target, Miss::Late { by: late }, now, effects),
             Some(ServerState::Online | ServerState::Degraded) if self.empty_skips(settings, &target) => {
                 self.take_back(&target, effects);
                 effects.push(Effect::EmptySkipped(target));
@@ -704,11 +865,12 @@ impl State {
                 });
                 effects.push(Effect::Restart(target));
             }
-            Some(state) => self.miss(target, Miss::ServerBusy { state: Some(state) }, effects),
+            Some(state) => self.miss(target, Miss::ServerBusy { state: Some(state) }, now, effects),
         }
     }
 
-    fn miss(&mut self, target: Target, reason: Miss, effects: &mut Vec<Effect>) {
+    fn miss(&mut self, target: Target, reason: Miss, now: Timestamp, effects: &mut Vec<Effect>) {
+        self.give_back(target.replaces, now);
         self.take_back(&target, effects);
         effects.push(Effect::Missed { target, reason });
     }
@@ -776,9 +938,13 @@ impl State {
             limit_mb: limit,
         };
         self.memory_one_off = Some((at, memory));
-        let previous = self.plan.one_off.replace(PlannedRestart {
+        let previous = self.plan.one_off.take();
+        self.plan.one_off = Some(PlannedOneOff {
             at,
             by: OBSERVER.to_owned(),
+            replaces: previous.as_ref().and_then(|previous| previous.replaces),
+            keeps_next: previous.as_ref().is_some_and(|previous| previous.keeps_next),
+            message: None,
         });
         effects.push(Effect::MemoryPlanned {
             at,
@@ -815,6 +981,7 @@ impl State {
                 previous_at: previous.at.as_millisecond(),
                 by: by.to_owned(),
                 reason: current.source,
+                message: current.message.clone(),
             },
             _ => BridgeEvent::RestartSkipped {
                 at: previous.at.as_millisecond(),
@@ -838,9 +1005,10 @@ impl State {
 
     fn warn(&mut self, settings: &Settings, now: Timestamp, effects: &mut Vec<Effect>) {
         self.warned.retain(|at, _| *at + GRACE > now);
-        let Some((at, source)) = self.armed.as_ref().map(|target| (target.at, target.source)) else {
+        let Some(target) = self.armed.clone() else {
             return;
         };
+        let at = target.at;
         if !self.online() {
             return;
         }
@@ -863,7 +1031,8 @@ impl State {
         effects.push(Effect::Announce(BridgeEvent::RestartScheduled {
             at: at.as_millisecond(),
             seconds_remaining: seconds,
-            reason: source,
+            reason: target.source,
+            message: target.message,
         }));
     }
 
@@ -879,12 +1048,18 @@ impl State {
                 source: RestartSource::Schedule,
                 occurrence: candidate.occurrence,
                 by: candidate.delayed.map(|delayed| delayed.by),
+                replaces: None,
+                keeps_next: false,
+                message: None,
             });
         let one_off = self.plan.one_off.as_ref().map(|one_off| Target {
             at: one_off.at,
             source: RestartSource::OneOff,
             occurrence: one_off.at,
             by: Some(one_off.by.clone()),
+            replaces: one_off.replaces,
+            keeps_next: one_off.keeps_next,
+            message: one_off.message.clone(),
         });
         match (schedule, one_off) {
             (Some(schedule), Some(one_off)) if schedule.at < one_off.at => Some(schedule),

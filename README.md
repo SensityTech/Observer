@@ -47,9 +47,10 @@ server events, and your own resources decide what to do with them.
 - **Resources.** Every resource of the running server with its state, live, and a start, a stop or a
   restart of each, the resources that stop with it named before you confirm.
 - **Scheduled restarts.** Fixed times or an interval in the time zone you choose, with warnings to your
-  resources, skip, delay and one-off restarts. Optionally, a restart that comes while no one is online
-  is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
-  ahead.
+  resources, skip, delay and one-off restarts. From the top of every page, one press restarts FXServer
+  in a few minutes instead of at its next scheduled restart, with a reason your resources can show the
+  players. Optionally, a restart that comes while no one is online is skipped, and FXServer's memory
+  past a limit, in a run up an hour, plans a restart ten minutes ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
   probation, and a return to the last healthy build. Optionally, the latest build is followed.
 - **Three editions.** The setup picks FiveM Legacy, FiveM for GTAV Enhanced or RedM, finds a server
@@ -490,6 +491,39 @@ schedule's restarts and the single ones someone planned, a build applied by a re
 stopping, for an update or by itself. It does not hold when there is no one to wait for or no time:
 after a crash, on a server that stopped responding, and when Windows closes Observer's console or
 ends the session, which leaves a few seconds only.
+
+### Restarting in a few minutes
+
+**Next restart**, at the top of every page, opens what plans a restart and moves the schedule's. The
+question **Restart** asks before it disconnects everyone offers the same with **In a few minutes…**. On
+a phone, it is **Plan a restart…** in the **Actions** menu.
+
+**Restart in** 5, 10, 15 or 30 minutes, or an hour, plans a single restart in one press. It takes the
+place of the schedule's next restart: plan one at 17:00 for five minutes later, and FXServer restarts
+at 17:05 and not at 18:00. Cancel it before its time and 18:00 comes back. It does too when FXServer
+stops, or starts again on its own, before the planned time, unless the schedule skips a restart that
+comes so soon after a start. Turn **Instead of the next one** off to keep both, however close they are.
+With an interval there is nothing to choose: it counts again from the single restart. **Another time…**
+takes any number of minutes, or a time of day. The next restart of the schedule can also move by 5
+minutes to an hour, or be skipped, and a skipped one comes back with **Restore**.
+
+Your resources hear of all of it, and warn the players: `observer:restartScheduled` at once when the
+restart comes inside the schedule's warnings, then at each one. With the default warnings, a restart
+five minutes ahead is announced at 5, 4, 3, 2 and 1 minutes. When a restart they had heard of no longer
+happens, or moves, they get `observer:restartSkipped` or `observer:restartRescheduled`. Observer itself
+shows nothing in game: [Integrations](#integrations) says how a resource does.
+
+**Reason, for the players** tells them why, on one line, such as a garage update. It goes to your
+resources in the `message` of those events and of `observer:shuttingDown`, for them to show. Type it
+before you press an amount, or once the restart is planned: **Save** then changes the reason and leaves
+the time. The restart keeps it when you move it. The restarts of the schedule carry none; one that
+Observer plans for the memory carries none until someone gives it one.
+
+Planning a single restart, and saying why, takes the permission **Start and stop the server**. Moving or
+skipping a restart of the schedule, taking the place of the next one included, takes **Manage the
+schedule**: for an account without it, the next restart happens as well, unless the schedule skips a
+restart that comes so soon after a start. The panel says which. The audit log keeps who planned what,
+and which restart it took the place of.
 
 ## FiveM for GTAV Enhanced
 
@@ -2392,7 +2426,8 @@ same window once, with when it will install.
   resources (`observer:shuttingDown`), and it starts again under the new release. **At the next
   restart** waits for the schedule's next restart, a single one included: your resources hear its
   warnings as usual, `observer:shuttingDown` says `scheduled`, and the restart takes a few seconds
-  longer. Plan a single restart on the **Restarts** page to update in a few minutes with notice.
+  longer. Plan a single restart, from **Next restart** at the top of every page, to update in a few
+  minutes with notice.
   FXServer comes back if it ran, whatever **Start FXServer with Observer** says; a stopped server
   stays stopped.
 - **The swap.** Observer keeps the previous executable beside the new one, as `observer.previous`

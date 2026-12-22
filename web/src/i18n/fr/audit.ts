@@ -573,6 +573,8 @@ export const audit = section('audit', {
         reason: 'Raison',
         at: 'À',
         occurrence: 'Prévu pour',
+        replaces: 'À la place de',
+        restored: 'Rétabli',
         previousAt: 'Avant',
         startedAt: 'Démarré',
         source: 'De',

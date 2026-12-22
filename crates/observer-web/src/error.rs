@@ -189,6 +189,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::TwoFactorEnforced => StatusCode::CONFLICT,
         ErrorCode::LaunchFailed
         | ErrorCode::DelayTooLong
+        | ErrorCode::OneOffTooLate
         | ErrorCode::NotDownloadable
         | ErrorCode::EndOfLife
         | ErrorCode::KvpRollback

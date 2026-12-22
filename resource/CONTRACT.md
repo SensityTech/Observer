@@ -53,7 +53,8 @@ bridge, so that a resource can check for it before calling it.
 Version 11 added the server's state, which the bridge keeps for your resources to read:
 `getServerState`, `getNextRestart`, `getMaintenance`, `getAllowlist` and `observer:stateChanged`. It
 also added `observer:filesChanged`, for what changed in the server folder over SFTP. A resource that
-calls none of them sees nothing new.
+calls none of them sees nothing new. The reason of a restart, `message`, came later within version
+11: it is nil from an Observer older than that.
 Version 10 gave the log channels' lines a level, a second player and what each player is to the
 line (`level`, `target`, and a player as `{ id = , label = }`), took fields in Discord's form
 (`{ name = , value = }`), and raised each resource's budget to 50 lines a second. A call written for
@@ -108,6 +109,7 @@ who signs in to nothing. No account can take either name.
 | `at` | integer | When the restart happens. |
 | `secondsRemaining` | integer | Seconds left until `at`, rounded to the nearest second. Equal to the warning's minutes × 60 when sent on time; the real time left after a wake from sleep or a restart planned a few minutes ahead. |
 | `reason` | string | `schedule` for the server's restart schedule, `oneOff` for a single restart someone planned. |
+| `message` | string, or nil | Why the single restart happens, in the staff's words, on one line of 200 characters at most. Nil when nobody gave a reason, and for a restart of the schedule. |
 
 The warnings are the schedule's (30, 15, 10, 5, 4, 3, 2 and 1 minutes by default), and the owner can
 change them.
@@ -126,8 +128,9 @@ change them.
 |---|---|---|
 | `at` | integer | When the restart happens now. |
 | `previousAt` | integer | The time announced before. |
-| `by` | string | Who delayed it, planned a single restart before it, or restored a skipped restart that now comes first. |
+| `by` | string | Who delayed it, planned a single restart before it or in its place, or restored a skipped restart that now comes first. |
 | `reason` | string | The source of the restart at `at`: `schedule` or `oneOff`. |
+| `message` | string, or nil | Why the single restart at `at` happens, in the staff's words, on one line of 200 characters at most. Nil when nobody gave a reason, and for a restart of the schedule. |
 
 An `observer:restartScheduled` for the new time follows at once when it is already inside the warning
 window.
@@ -140,6 +143,7 @@ window.
 | `maxDelayMs` | integer | Milliseconds until Observer sends `quit` whoever still holds the stop: the owner's limit, 60,000 by default. Never less than `delayMs`, and equal to it when nothing can hold this stop. |
 | `reason` | string | `stop`, `restart` (asked in the panel or the host's window), `scheduled` (the schedule or a single restart someone planned), or `shutdown` (Observer itself is stopping). |
 | `by` | string | Who asked, `local`, or `observer`. |
+| `message` | string, or nil | Why, for a single restart someone gave a reason: the text of its warnings. Nil for any other stop. |
 
 ### `observer:startChanges`
 
@@ -282,6 +286,7 @@ end)
 | `warnings` | array | The minutes before `at` at which `observer:restartScheduled` goes out, largest first. |
 | `by` | string, or nil | Who planned the single restart, or delayed the schedule's. |
 | `delayedFrom` | integer, or nil | The schedule's own time, for a restart someone delayed. |
+| `message` | string, or nil | Why the single restart happens, in the staff's words. |
 
 A restart of the schedule can still be skipped when it comes, while nobody plays, if the owner asked
 for it: `observer:restartSkipped` then says so, and `nextRestart` moves to the next one.
@@ -728,9 +733,9 @@ The bridge raises these events, refuses players and drops them only for commands
 console, where only Observer writes, and never for a call from another resource. Listen with `AddEventHandler` only. Never
 `RegisterNetEvent` these names: clients could then raise them.
 
-The text of an announcement or a message is what a member of the staff typed, without control or
-invisible characters and nothing more: escape it for whatever shows it, as you would a player's
-chat line.
+The text of an announcement, a message or a restart's reason is what a member of the staff typed,
+without control or invisible characters and nothing more: escape it for whatever shows it, as you
+would a player's chat line.
 
 Any server resource can give a label: the exports are for your resources, which can already do
 anything on the server. Never call them with text a client sent you without checking it first.
@@ -743,7 +748,7 @@ Any server resource can hold a stop, too. The owner's limit bounds what it can c
 names every resource that holds one.
 
 Any server resource can read the server's state. It holds nothing the events do not already carry:
-the usernames of who planned a restart or turned maintenance on.
+the usernames of who planned a restart or turned maintenance on, and the reason of a restart.
 
 A path in `observer:filesChanged` is what someone named a file or a folder, without control,
 bidirectional or invisible characters and nothing more: escape it for whatever shows it. Only the
@@ -760,14 +765,16 @@ launch settings, the bridge also raises txAdmin's events, from the next start of
 right after Observer's own event, but for a ban's: txAdmin tells of a ban once, when it is made, and
 so does the bridge, before the players the ban drops hear `observer:playerBanned`. A ban lifted
 raises only txAdmin's event: Observer has none of its own for it. The `translatedMessage` of a
-restart warning and the `message` of a shutdown are always empty: Observer writes no text.
+restart warning and the `message` of a shutdown carry the reason someone gave a single restart, as
+they typed it, and are empty otherwise: Observer writes no text. A resource that shows that text
+alone tells the players no time: for one of those, write the whole sentence as the reason.
 
 | Observer's event | txAdmin's events, in order | Their payload |
 |---|---|---|
-| `observer:restartScheduled` | `txAdmin:events:scheduledRestart` | `secondsRemaining` rounded up to whole minutes, as txAdmin counts them (166 becomes 180), `translatedMessage = ''` |
+| `observer:restartScheduled` | `txAdmin:events:scheduledRestart` | `secondsRemaining` rounded up to whole minutes, as txAdmin counts them (166 becomes 180), `translatedMessage` (`message`, or `''`) |
 | `observer:restartSkipped` | `txAdmin:events:scheduledRestartSkipped`, then the deprecated `txAdmin:events:skippedNextScheduledRestart` | `secondsRemaining` (until `at`), `temporary` (true for `oneOff`), `author` (`by`); the deprecated one without `author` |
 | `observer:restartRescheduled` | none | |
-| `observer:shuttingDown` | `txAdmin:events:serverShuttingDown` | `delay` (`delayMs`), `author` (`by`), `message = ''` |
+| `observer:shuttingDown` | `txAdmin:events:serverShuttingDown` | `delay` (`delayMs`), `author` (`by`), `message` (`''` when there is none) |
 | `observer:playerKicked` | `txAdmin:events:playerKicked` | `target` (`player`), `author` (`by`), `reason`, `dropMessage` (what the player reads). For a kick of everyone, once, after the last player's event and with nobody connected too, with `target = -1`, as txAdmin does |
 | `observer:announcement` | `txAdmin:events:announcement` | `message`, `author` (`by`) |
 | `observer:directMessage` | `txAdmin:events:playerDirectMessage` | `target` (`player`), `author` (`by`), `message` |

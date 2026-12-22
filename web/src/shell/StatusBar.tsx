@@ -1,14 +1,17 @@
 import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import type { ServerStatus } from '../api/generated/ServerStatus';
-import { formatClock, formatDay, zoneDate } from '../i18n/format';
+import { useMe } from '../auth/me';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import type { LinkState } from '../live/realtime';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
-import { secondsSince, useNow } from '../lib/useNow';
+import { secondsSince, secondsUntil, useNow } from '../lib/useNow';
 import { useArtifacts } from '../artifacts/context';
 import { useSchedule } from '../schedule/context';
+import { mayPlan } from '../schedule/plan';
+import { useZoned } from '../schedule/useZoned';
+import { PlannerButton } from '../schedule/Planner';
 import { startTotal } from '../overview/StartCard';
 import { useServerStatus } from '../server/context';
 import { STATE_INK, STATE_LED, isRunning, waitedFor } from '../server/state';
@@ -73,7 +76,7 @@ export function StatusBar() {
                     )}
                 </dd>
             </div>
-            {!phone && <StatusDetails />}
+            {!phone && <StatusDetails planner />}
             {link !== 'live' && (
                 <div className="status-cell">
                     <dt>{t.status.linkLabel}</dt>
@@ -87,11 +90,15 @@ export function StatusBar() {
     );
 }
 
-/** The edition, the build and the next restart: beside the state, or in the phone's actions menu. */
-export function StatusDetails() {
+/**
+ * The edition, the build and the next restart: beside the state, or in the phone's actions menu.
+ * With `planner`, the next restart opens what plans and moves it, for the accounts that may.
+ */
+export function StatusDetails({ planner = false }: { planner?: boolean }) {
     const { t } = useI18n();
+    const me = useMe();
     const { status } = useServerStatus();
-    const { schedule, refused } = useSchedule();
+    const { schedule, last, refused } = useSchedule();
     const { status: builds } = useArtifacts();
     const now = useNow();
     const complement =
@@ -129,7 +136,14 @@ export function StatusDetails() {
                     {complement !== null && <span className="font-normal text-ink-3"> · {complement}</span>}
                 </dd>
             </div>
-            {!refused && <NextRestartCell schedule={schedule} status={status} now={now} />}
+            {!refused && (
+                <NextRestartCell
+                    schedule={schedule}
+                    status={status}
+                    now={now}
+                    planner={planner && mayPlan(me) ? last : null}
+                />
+            )}
         </>
     );
 }
@@ -139,12 +153,16 @@ function NextRestartCell({
     schedule,
     status,
     now,
+    planner,
 }: {
     schedule: ScheduleStatus | null;
     status: ServerStatus | null;
     now: number;
+    /** What the planner opens on, for an account that has it. */
+    planner: ScheduleStatus | null;
 }) {
-    const { t, locale, format } = useI18n();
+    const { t, format } = useI18n();
+    const { moment } = useZoned(schedule?.zone ?? 'UTC');
     const next = schedule?.next ?? null;
     const running = status !== null && isRunning(status.state);
     let value;
@@ -153,19 +171,10 @@ function NextRestartCell({
     } else if (next === null || !running) {
         value = <span className="font-normal text-ink-3">{t.status.none}</span>;
     } else {
-        const clock = formatClock(locale, next.at, schedule.zone);
-        const today = zoneDate(next.at, schedule.zone) === zoneDate(now, schedule.zone);
-        const left = format.duration(Math.max(0, Date.parse(next.at) - now) / 1000);
+        const left = format.duration(secondsUntil(next.at, now));
         value = (
             <>
-                <span className="font-mono text-[12.5px]">
-                    {today
-                        ? clock
-                        : t.schedule.dayTime(
-                              formatDay(locale, next.at, schedule.zone, { weekday: false }),
-                              clock,
-                          )}
-                </span>
+                <span className="font-mono text-[12.5px]">{moment(next.at, now)}</span>
                 <span className="font-normal text-ink-3"> · {t.status.inTime(left)}</span>
             </>
         );
@@ -173,7 +182,9 @@ function NextRestartCell({
     return (
         <div className="status-cell status-next">
             <dt>{t.status.nextRestart}</dt>
-            <dd className="tabular-nums">{value}</dd>
+            <dd className="tabular-nums">
+                {planner === null ? value : <PlannerButton schedule={planner}>{value}</PlannerButton>}
+            </dd>
         </div>
     );
 }

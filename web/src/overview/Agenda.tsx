@@ -11,7 +11,7 @@ import { useArtifacts } from '../artifacts/context';
 import { allows, MeContext } from '../auth/me';
 import { formatClock, formatDay, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
-import { useNow } from '../lib/useNow';
+import { secondsUntil, useNow } from '../lib/useNow';
 import { useLiveMetrics } from '../metrics/live';
 import { useSchedule } from '../schedule/context';
 import { useServerStatus } from '../server/context';
@@ -116,8 +116,7 @@ export function ComingUp() {
     const now = useNow();
     const when = useWhen();
     const running = status !== null && isRunning(status.state);
-    const left = (instant: string) =>
-        t.status.inTime(format.duration(Math.max(0, Date.parse(instant) - now) / 1000));
+    const left = (instant: string) => t.status.inTime(format.duration(secondsUntil(instant, now)));
 
     const items: Item[] = [];
     if (status?.restartAt != null) {

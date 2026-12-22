@@ -1,6 +1,6 @@
 use observer_domain::allowlist::AllowlistStatus;
 use observer_domain::maintenance::MaintenanceStatus;
-use observer_domain::schedule::{NextRestart, RestartSource, ScheduleSettings};
+use observer_domain::schedule::{NextRestart, OneOffRestart, RestartSource, ScheduleSettings};
 use observer_fxserver::bridge::{FileChangeKind, HealthProblem};
 use observer_fxserver::health::Problem;
 
@@ -112,6 +112,7 @@ fn the_state_says_the_server_s_health_its_next_restart_maintenance_and_the_allow
                 warnings: vec![30, 15, 5, 1],
                 by: Some("grace".to_owned()),
                 delayed_from: Some(STARTED + 3_000_000),
+                message: None,
             }),
             maintenance: MaintenanceState {
                 on: true,
@@ -121,6 +122,34 @@ fn the_state_says_the_server_s_health_its_next_restart_maintenance_and_the_allow
             allowlist: AllowlistState { on: true },
         }
     );
+}
+
+#[test]
+fn the_next_restart_says_why_only_when_it_is_the_single_one_someone_gave_a_reason_for() {
+    let next = |source| NextRestart {
+        at: at(STARTED + 3_600_000),
+        source,
+        by: None,
+        delayed_from: None,
+    };
+    let told = |source| {
+        let mut schedule = schedule(Some(next(source)));
+        schedule.one_off = Some(OneOffRestart {
+            at: at(STARTED + 3_600_000),
+            by: "ada".to_owned(),
+            memory: None,
+            replaces: None,
+            message: Some("Garage update".to_owned()),
+        });
+        contract_state(&status(State::Online), &schedule, &admission(false, false))
+            .unwrap()
+            .next_restart
+            .unwrap()
+            .message
+    };
+
+    assert_eq!(told(RestartSource::OneOff).as_deref(), Some("Garage update"));
+    assert_eq!(told(RestartSource::Schedule), None);
 }
 
 #[test]

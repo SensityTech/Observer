@@ -1,5 +1,16 @@
 import { section } from '../translation';
-import { count, number, ordinal } from './words';
+import { count, list, number, ordinal } from './words';
+
+const TIME_ALONE = /^\d{1,2}:\d{2}$/;
+
+/** `de 02:30`, and `du 22 déc. 02:30` once the day is said. */
+const of = (when: string) => `${TIME_ALONE.test(when) ? 'de' : 'du'} ${when}`;
+
+/** `à 02:30`, and `au 22 déc. 02:30` once the day is said. */
+const to = (when: string) => `${TIME_ALONE.test(when) ? 'à' : 'au'} ${when}`;
+
+/** `02:30`, and `le 22 déc. 02:30` once the day is said. */
+const the = (when: string) => (TIME_ALONE.test(when) ? when : `le ${when}`);
 
 export const schedule = section('schedule', {
     title: 'Redémarrages',
@@ -16,6 +27,7 @@ export const schedule = section('schedule', {
     issueOf: (subject, problem) => `${subject}\u00a0: ${problem}`,
     fromSchedule: 'Du planning.',
     oneOff: (by) => `Ponctuel, prévu par ${by}.`,
+    plannedToo: (time, by) => `${by} a aussi prévu un redémarrage ponctuel pour ${the(time)}.`,
     oneOffMemory: (used, limit) =>
         `Prévu par Observer\u00a0: FXServer utilisait ${used}, au-delà de sa limite de ${limit}.`,
     skipsWhenEmpty: 'Sauté si personne n’est en ligne à son heure.',
@@ -43,10 +55,10 @@ export const schedule = section('schedule', {
     unavailable: (action, reason) => `${action} ne fait rien pour l’instant. ${reason}`,
     failed: (action, error) => `${action} n’a pas abouti. ${error}`,
     dismiss: 'Fermer',
-    skipped: (time) => `Le redémarrage de ${time} est sauté.`,
-    restored: (time) => `Le redémarrage de ${time} est rétabli.`,
-    delayed: (time) => `Le redémarrage est décalé à ${time}.`,
-    planned: (when) => `Prévu pour ${when}.`,
+    skipped: (time) => `Le redémarrage ${of(time)} est sauté.`,
+    restored: (time) => `Le redémarrage ${of(time)} est rétabli.`,
+    delayed: (time) => `Le redémarrage est décalé ${to(time)}.`,
+    planned: (when) => `Prévu pour ${the(when)}.`,
     cancelled: 'Le redémarrage ponctuel est annulé.',
     onceTitle: 'Redémarrer FXServer une fois',
     onceWhen: 'Quand',
@@ -60,12 +72,48 @@ export const schedule = section('schedule', {
     onceSubmit: 'Prévoir le redémarrage',
     onceRange: `Un nombre entier de minutes, de 1 à ${number(1440)}.`,
     onceTimeRequired: 'Choisissez une heure, heures et minutes.',
+    reason: 'Raison, pour les joueurs',
+    reasonHint: 'Envoyée à vos ressources à chaque avertissement et à l’arrêt.',
+    reasonGiven: (reason) => `Raison\u00a0: ${reason}`,
+    reasonSave: 'Enregistrer',
+    reasonSaved: 'La raison est enregistrée.',
     upcomingTitle: 'À venir',
     upcomingEmpty: 'Aucun redémarrage à venir.',
+    upcomingNoOther: 'Aucun autre redémarrage à venir.',
     skippedBy: (by) => `Sauté par ${by}`,
     skippedStart: (time) => `Sauté\u00a0: FXServer a démarré à ${time}`,
     delayedTo: (time) => `Décalé à ${time}`,
     moved: 'Déplacé par le changement d’heure',
+    replacedBy: (time) => `Remplacé par celui ${of(time)}`,
+    planner: {
+        title: 'Prévoir un redémarrage',
+        open: 'prévoir ou décaler un redémarrage',
+        menu: 'Prévoir un redémarrage…',
+        restartIn: 'Redémarrer dans',
+        changeTo: 'Plutôt dans',
+        anotherTime: 'Une autre heure…',
+        instead: 'À la place du prochain',
+        insteadAbout: (when) => `Celui ${of(when)} est sauté, et revient si vous annulez.`,
+        insteadOfInterval: (when) =>
+            `À la place de celui ${of(when)}. L’intervalle compte ensuite à partir de celui-ci.`,
+        beforeUnlessSoon: (when, amount) =>
+            `Celui ${of(when)} a toujours lieu, sauf s’il arrive moins de ${amount} après.`,
+        standings: {
+            instead: (when) => `À la place de celui ${of(when)}, qui est sauté.`,
+            after: (when) => `Celui ${of(when)} arrive avant, et annule celui-ci.`,
+            before: (when) => `Celui ${of(when)} a toujours lieu.`,
+            startsOver: () => 'L’intervalle compte ensuite à partir de celui-ci.',
+        },
+        cancel: 'Annuler le redémarrage',
+        skip: (when) => `Sauter ${the(when)}`,
+        restore: (when) => `Rétablir ${the(when)}`,
+        scheduledFor: (when) => `Planifié pour ${the(when)}`,
+        later: (amount) => `+${amount}`,
+        told: (minutes) =>
+            `Vos ressources sont prévenues ${list(minutes.map(number))}\u00a0min avant, pour avertir les joueurs.`,
+        untold: 'Aucun avertissement n’est réglé\u00a0: vos ressources ne sont pas prévenues avant.',
+        all: 'Tous les redémarrages',
+    },
     readOnly: 'Votre compte peut voir ces réglages, pas les modifier.',
     modes: {
         fixedTimes: 'Heures fixes',

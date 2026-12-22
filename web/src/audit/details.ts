@@ -40,6 +40,8 @@ const TIMES = new Set<string>([
     'to',
     'at',
     'occurrence',
+    'replaces',
+    'restored',
     'previousAt',
     'startedAt',
     'endsAt',

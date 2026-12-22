@@ -5,4 +5,13 @@ export type OneOffRestart = { at: string, by: string,
 /**
  * Set when Observer planned it because FXServer's memory passed the limit.
  */
-memory: MemoryRestart | null, };
+memory: MemoryRestart | null, 
+/**
+ * The occurrence of the schedule that does not happen for it, by its own time: skipped in its
+ * place, or coming too soon after the start it will make.
+ */
+replaces: string | null, 
+/**
+ * Why, for the players: the server's resources get it with each warning.
+ */
+message: string | null, };

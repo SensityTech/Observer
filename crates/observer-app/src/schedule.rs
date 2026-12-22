@@ -9,11 +9,13 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
+use observer_domain::bans::clean_line;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::metrics::{LiveSample, Series};
+use observer_domain::permissions::Permissions;
 use observer_domain::schedule::{
-    OneOffRequest, PlannedDelay, PlannedRestart, RestartSource, ScheduleChange, ScheduleSettings,
-    ScheduleStatus, StoredSchedule,
+    MAX_RESTART_MESSAGE_CHARS, OneOffRequest, PlannedDelay, PlannedSkip, RestartSource, ScheduleChange,
+    ScheduleSettings, ScheduleStatus, StoredSchedule,
 };
 use observer_domain::server::ServerStatus;
 use observer_store::{Database, schedule};
@@ -29,7 +31,7 @@ pub(crate) use self::engine::fixed_occurrences;
 use self::engine::{Applied, DropReason, Effect, Input, Miss, ServerView, Settings, State, Target};
 use crate::audit::Record;
 use crate::supervision::{ScheduledRefusal, ScheduledRestart};
-use crate::{Caller, Clock, Error, Supervision};
+use crate::{Accounts, Caller, Clock, Error, Supervision};
 
 const COMMANDS: usize = 16;
 
@@ -37,6 +39,7 @@ const COMMANDS: usize = 16;
 pub struct ScheduleSetup {
     pub db: Database,
     pub clock: Clock,
+    pub accounts: Accounts,
     pub supervision: Supervision,
     /// The statistics' samples, which the memory limit reads; without them it does nothing.
     pub samples: Option<broadcast::Receiver<LiveSample>>,
@@ -67,6 +70,7 @@ impl Default for ScheduleTimings {
 /// The schedule of the default server. Clones talk to the same task.
 #[derive(Clone)]
 pub struct Schedule {
+    accounts: Accounts,
     commands: mpsc::Sender<(Command, Reply)>,
     status: watch::Receiver<ScheduleStatus>,
 }
@@ -134,7 +138,12 @@ impl Schedule {
             samples: setup.samples,
         };
         let task = tokio::spawn(driver.run(commands_rx, stop.clone()));
-        Ok((Self { commands, status }, ScheduleTask { task, stop }))
+        let schedule = Self {
+            accounts: setup.accounts,
+            commands,
+            status,
+        };
+        Ok((schedule, ScheduleTask { task, stop }))
     }
 
     /// The status as it changes.
@@ -182,12 +191,22 @@ impl Schedule {
         .await
     }
 
-    /// Plans a single restart of the running server, in place of any planned before.
+    /// Plans a single restart of the running server, in place of any planned before. Saying what
+    /// becomes of the schedule's next one also takes the right to change the schedule, checked as
+    /// `method path` before anything is planned.
     pub async fn restart_once(
         &self,
         caller: &Caller,
-        request: OneOffRequest,
+        mut request: OneOffRequest,
+        method: &str,
+        path: &str,
     ) -> Result<ScheduleStatus, Error> {
+        if request.replace_next.is_some() {
+            self.accounts
+                .authorize(caller, Permissions::SCHEDULE_MANAGE, method, path)
+                .await?;
+        }
+        request.message = request.message.as_deref().map(restart_message).transpose()?;
         self.ask(Command::RestartOnce {
             caller: caller.clone(),
             request,
@@ -306,9 +325,15 @@ impl Driver {
                 (caller, Input::Delay { minutes, by })
             }
             Command::RestartOnce { caller, request } => {
-                let at = engine::resolve_one_off(&request, &self.settings.zone, self.clock.now())?;
-                let by = caller.username.clone();
-                (caller, Input::OneOff { at, by })
+                let planned = self.state.plan.one_off.as_ref().map(|one_off| one_off.at);
+                let at = engine::resolve_one_off(&request, planned, &self.settings.zone, self.clock.now())?;
+                let input = Input::OneOff {
+                    at,
+                    replace_next: request.replace_next,
+                    message: request.message,
+                    by: caller.username.clone(),
+                };
+                (caller, input)
             }
             Command::CancelOnce { caller } => {
                 let by = caller.username.clone();
@@ -445,6 +470,7 @@ impl Driver {
                 .by
                 .clone()
                 .filter(|_| target.source == RestartSource::OneOff),
+            message: target.message.clone(),
             local: format!(
                 "{:02}:{:02} {}",
                 local.hour(),
@@ -567,12 +593,62 @@ fn changes(before: &ScheduleSettings, after: &ScheduleSettings, dropped: Option<
     Value::Object(changed)
 }
 
-fn dropped(skip: Option<&PlannedRestart>, delay: Option<&PlannedDelay>) -> Value {
+fn dropped(skip: Option<&PlannedSkip>, delay: Option<&PlannedDelay>) -> Value {
     let skip = skip.map(|skip| json!({ "kind": "skip", "at": skip.at, "by": skip.by }));
     let delay = delay.map(
         |delay| json!({ "kind": "delay", "occurrence": delay.occurrence, "to": delay.to, "by": delay.by }),
     );
     Value::Array(skip.into_iter().chain(delay).collect())
+}
+
+/// The reason typed for a single restart, on one line; empty when nothing of it shows.
+fn restart_message(typed: &str) -> Result<String, ApiError> {
+    let message = clean_line(typed, usize::MAX).unwrap_or_default();
+    if message.chars().count() > MAX_RESTART_MESSAGE_CHARS {
+        return Err(ApiError::new(ErrorCode::InvalidMessage).with("max", MAX_RESTART_MESSAGE_CHARS));
+    }
+    Ok(message)
+}
+
+/// The audit action of what a user's request did, and its details.
+fn applied_details(applied: &Applied) -> (AuditAction, Value) {
+    match applied {
+        Applied::Skipped { at } => (AuditAction::ScheduledRestartSkipped, json!({ "at": at })),
+        Applied::Restored { at } => (AuditAction::ScheduledRestartRestored, json!({ "at": at })),
+        Applied::Delayed {
+            occurrence,
+            at,
+            previous_at,
+        } => (
+            AuditAction::ScheduledRestartDelayed,
+            json!({ "occurrence": occurrence, "at": at, "previousAt": previous_at }),
+        ),
+        Applied::Planned {
+            at,
+            previous_at,
+            replaces,
+            message,
+        } => {
+            let mut details = json!({ "at": at });
+            if let Some(previous_at) = previous_at {
+                details["previousAt"] = json!(previous_at);
+            }
+            if let Some(replaces) = replaces {
+                details["replaces"] = json!(replaces);
+            }
+            if let Some(message) = message {
+                details["message"] = json!(message);
+            }
+            (AuditAction::OneOffRestartPlanned, details)
+        }
+        Applied::Cancelled { at, restored } => {
+            let mut details = json!({ "at": at });
+            if let Some(restored) = restored {
+                details["restored"] = json!(restored);
+            }
+            (AuditAction::OneOffRestartCancelled, details)
+        }
+    }
 }
 
 /// The audit entry an effect calls for, if any: a user's action, or what the schedule did by
@@ -581,26 +657,7 @@ fn record(effect: &Effect, caller: Option<&Caller>, server: &str) -> Option<Reco
     let system = |action| Record::operator(ActorKind::System, action).target(server);
     match effect {
         Effect::Applied(applied) => {
-            let (action, details) = match applied {
-                Applied::Skipped { at } => (AuditAction::ScheduledRestartSkipped, json!({ "at": at })),
-                Applied::Restored { at } => (AuditAction::ScheduledRestartRestored, json!({ "at": at })),
-                Applied::Delayed {
-                    occurrence,
-                    at,
-                    previous_at,
-                } => (
-                    AuditAction::ScheduledRestartDelayed,
-                    json!({ "occurrence": occurrence, "at": at, "previousAt": previous_at }),
-                ),
-                Applied::Planned { at, previous_at } => {
-                    let mut details = json!({ "at": at });
-                    if let Some(previous_at) = previous_at {
-                        details["previousAt"] = json!(previous_at);
-                    }
-                    (AuditAction::OneOffRestartPlanned, details)
-                }
-                Applied::Cancelled { at } => (AuditAction::OneOffRestartCancelled, json!({ "at": at })),
-            };
+            let (action, details) = applied_details(applied);
             Some(Record::by(caller?, action).target(server).details(details))
         }
         Effect::Missed { target, reason } => {
@@ -648,16 +705,23 @@ fn record(effect: &Effect, caller: Option<&Caller>, server: &str) -> Option<Reco
             }
             Some(system(AuditAction::OneOffRestartPlanned).details(details))
         }
-        Effect::OneOffDropped { one_off, reason } => {
-            let reason = match reason {
-                DropReason::ServerRestarted => "serverRestarted",
-                DropReason::ServerStopped => "serverStopped",
-            };
-            Some(system(AuditAction::OneOffRestartCancelled).details(json!({
+        Effect::OneOffDropped {
+            one_off,
+            reason,
+            restored,
+        } => {
+            let mut details = json!({
                 "at": one_off.at,
                 "plannedBy": one_off.by,
-                "reason": reason,
-            })))
+                "reason": match reason {
+                    DropReason::ServerRestarted => "serverRestarted",
+                    DropReason::ServerStopped => "serverStopped",
+                },
+            });
+            if let Some(restored) = restored {
+                details["restored"] = json!(restored);
+            }
+            Some(system(AuditAction::OneOffRestartCancelled).details(details))
         }
         Effect::Announce(_)
         | Effect::Restart(_)

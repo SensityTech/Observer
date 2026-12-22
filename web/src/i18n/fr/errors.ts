@@ -483,6 +483,12 @@ export const errors = section('errors', {
             : 'Il ne peut pas être décalé davantage\u00a0: pas plus de 12 heures après son heure, et avant le suivant.';
     },
     no_one_off: 'Aucun redémarrage ponctuel n’est prévu.',
+    one_off_too_late: (params) => {
+        const minutes = numberParam(params, 'maxMinutes');
+        return minutes > 0
+            ? `Un redémarrage à la place du prochain doit arriver avant celui d’après\u00a0: dans ${formatDuration('fr', minutes * 60)} au plus.`
+            : 'Un redémarrage à la place du prochain doit arriver avant celui d’après, qui est trop proche.';
+    },
     job_running: 'Une installation ou un import est déjà en cours. Attendez la fin, ou annulez-le.',
     no_job: 'Aucune installation ni aucun import n’est en cours.',
     job_committing: 'Le build est en cours d’installation\u00a0: il ne peut plus être annulé.',

@@ -2,7 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import type { ReactNode } from 'react';
+
 import type { LaunchReadiness } from '../api/generated/LaunchReadiness';
+import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import type { ServerState } from '../api/generated/ServerState';
 import type { ServerStatus } from '../api/generated/ServerStatus';
 import { MeContext } from '../auth/me';
@@ -10,9 +13,15 @@ import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
+import { ScheduleProvider } from '../schedule/context';
 import { ServerStatusProvider } from '../server/context';
 import { PHONE } from '../lib/useMedia';
 import { ServerControls } from './ServerControls';
+
+// The restart planner links to the Restarts page; no router runs here.
+vi.mock('@tanstack/react-router', () => ({
+    Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+}));
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
@@ -88,7 +97,9 @@ const controls = async (
                 >
                     <LiveContext value={live}>
                         <ServerStatusProvider>
-                            <ServerControls />
+                            <ScheduleProvider>
+                                <ServerControls />
+                            </ScheduleProvider>
                         </ServerStatusProvider>
                     </LiveContext>
                 </MeContext>
@@ -111,7 +122,28 @@ const controls = async (
         act(() =>
             socket?.message(JSON.stringify({ type: 'event', topic: 'server.status', data: status(next) })),
         );
-    return { ...view, live, state: changeTo };
+    const schedule = (data: ScheduleStatus) =>
+        act(() => socket?.message(JSON.stringify({ type: 'snapshot', topic: 'server.schedule', data })));
+    return { ...view, live, state: changeTo, schedule };
+};
+
+const NO_RESTART: ScheduleStatus = {
+    settings: {
+        enabled: false,
+        mode: 'fixedTimes',
+        times: [],
+        intervalMinutes: 360,
+        timeZone: null,
+        warnings: [5, 1],
+        skipAfterStart: 0,
+        skipWhenEmpty: false,
+        memoryLimitMb: 0,
+    },
+    version: null,
+    zone: 'UTC',
+    next: null,
+    upcoming: [],
+    oneOff: null,
 };
 
 describe('ServerControls', () => {
@@ -325,6 +357,46 @@ describe('ServerControls', () => {
         fireEvent.click(within(menu).getByRole('menuitem', { name: en.controls.stop, hidden: true }));
         expect(phone.getByRole('alertdialog', { name: en.controls.stopTitle })).not.toBeNull();
         phone.live.stop();
+    });
+
+    it('should plan a restart from the menu on a phone, for the accounts that may', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query === PHONE,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const viewer = await controls('online', undefined, VIEWER);
+        viewer.schedule(NO_RESTART);
+        const item = { name: en.schedule.planner.menu, hidden: true };
+        const withheld = viewer.queryByRole('menuitem', item);
+        viewer.live.stop();
+        cleanup();
+
+        const phone = await controls('online');
+        phone.schedule(NO_RESTART);
+        fireEvent.click(phone.getByRole('menuitem', item));
+        const dialog = within(phone.getByRole('dialog', { name: en.schedule.planner.title }));
+
+        expect(withheld).toBeNull();
+        expect(dialog.getByRole('button', { name: '5 min' })).not.toBeNull();
+        phone.live.stop();
+    });
+
+    it('should offer to restart in a few minutes instead of now, before a restart but not a stop', async () => {
+        const { getByRole, queryByRole, schedule, live } = await controls('online');
+        schedule(NO_RESTART);
+        const later = { name: en.controls.restartLater };
+        fireEvent.click(getByRole('button', { name: en.controls.stop }));
+        const beforeStop = queryByRole('button', later);
+        fireEvent.click(getByRole('button', { name: en.common.cancel }));
+
+        fireEvent.click(getByRole('button', { name: en.controls.restart }));
+        fireEvent.click(getByRole('button', later));
+
+        expect(beforeStop).toBeNull();
+        expect(queryByRole('alertdialog')).toBeNull();
+        expect(getByRole('dialog', { name: en.schedule.planner.title })).not.toBeNull();
+        live.stop();
     });
 
     it('should kick everyone for a reason, after saying how many are connected, then how many were', async () => {

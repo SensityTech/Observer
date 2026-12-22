@@ -493,6 +493,7 @@ mod tests {
                 at: 1,
                 seconds_remaining: 60,
                 reason: RestartSource::OneOff,
+                message: Some(text.to_owned()),
             },
             BridgeEvent::RestartSkipped {
                 at: 1,
@@ -504,12 +505,14 @@ mod tests {
                 previous_at: 1,
                 by: text.to_owned(),
                 reason: RestartSource::OneOff,
+                message: Some(text.to_owned()),
             },
             BridgeEvent::ShuttingDown {
                 delay_ms: 5000,
                 max_delay_ms: 60_000,
                 reason: StopReason::Stop,
                 by: text.to_owned(),
+                message: Some(text.to_owned()),
             },
             BridgeEvent::Announcement {
                 message: text.to_owned(),

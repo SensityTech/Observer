@@ -710,7 +710,9 @@ export const isScheduleStatus = (value: unknown): value is ScheduleStatus =>
         (isRecord(value.oneOff) &&
             isTimestamp(value.oneOff.at) &&
             isText(value.oneOff.by) &&
-            isMemoryRestart(value.oneOff.memory)));
+            isMemoryRestart(value.oneOff.memory) &&
+            orNull(isTimestamp)(value.oneOff.replaces) &&
+            orNull(isText)(value.oneOff.message)));
 
 export const isConsoleLine = (value: unknown): value is ConsoleLine =>
     Array.isArray(value) &&

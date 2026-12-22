@@ -71,6 +71,7 @@ const WAIT: Duration = Duration::from_secs(20);
 /// The build the fake stands in for, installed in Observer's artifacts folder and selected.
 const BUILD: u32 = 35245;
 const CONSOLE_ROUTE: (&str, &str) = ("POST", "/api/servers/default/console");
+const ONCE_ROUTE: (&str, &str) = ("PUT", "/api/servers/default/schedule/once");
 /// A quick heartbeat, three players and ticks of 12 ms.
 const FAKE: [(&str, &str); 3] = [
     ("fake_heartbeat_ms", "200"),
@@ -175,6 +176,7 @@ impl Services {
             ScheduleSetup {
                 db: self.db.clone(),
                 clock: clock.clone(),
+                accounts: self.accounts.clone(),
                 supervision: supervision.clone(),
                 samples: None,
             },
@@ -915,16 +917,20 @@ async fn a_one_off_warns_the_bridge_then_restarts_on_schedule() {
             OneOffRequest {
                 in_minutes: Some(2),
                 at: None,
+                replace_next: None,
+                message: Some(" Garage update\n".to_owned()),
             },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
         )
         .await
         .unwrap();
     let two_minutes = observer
-        .line_of(r#""reason":"oneOff","secondsRemaining":120}"#)
+        .line_of(r#""message":"Garage update","reason":"oneOff","secondsRemaining":120}"#)
         .await;
     observer.clock.advance(SignedDuration::from_mins(1));
     let one_minute = observer
-        .line_of(r#""reason":"oneOff","secondsRemaining":60}"#)
+        .line_of(r#""message":"Garage update","reason":"oneOff","secondsRemaining":60}"#)
         .await;
     observer.clock.advance(SignedDuration::from_mins(1));
     let restarted = observer
@@ -938,6 +944,8 @@ async fn a_one_off_warns_the_bridge_then_restarts_on_schedule() {
             at,
             by: "ada".to_owned(),
             memory: None,
+            replaces: None,
+            message: Some("Garage update".to_owned()),
         })
     );
     assert_eq!(planned.next.map(|next| next.source), Some(RestartSource::OneOff));
@@ -952,15 +960,19 @@ async fn a_one_off_warns_the_bridge_then_restarts_on_schedule() {
         .find(|line| line.0 == notice)
         .unwrap();
     assert!(
-        plain(&shutting_down.5)
-            .contains(r#""by":"ada","delayMs":300,"maxDelayMs":60000,"reason":"scheduled""#),
+        plain(&shutting_down.5).contains(
+            r#""by":"ada","delayMs":300,"maxDelayMs":60000,"message":"Garage update","reason":"scheduled""#
+        ),
         "{shutting_down:?}"
     );
     assert!(restarted.started_at.is_some());
     let planned_entries = observer.audited(AuditAction::OneOffRestartPlanned).await;
     assert_eq!(planned_entries.len(), 1);
     assert_eq!(planned_entries[0].actor_name.as_deref(), Some("ada"));
-    assert_eq!(planned_entries[0].details, json!({ "at": at }));
+    assert_eq!(
+        planned_entries[0].details,
+        json!({ "at": at, "message": "Garage update" })
+    );
     let restarts = observer.audited(AuditAction::ServerRestarted).await;
     assert_eq!(restarts.len(), 1);
     assert_eq!(restarts[0].actor_kind, ActorKind::System);
@@ -1039,7 +1051,11 @@ async fn a_planned_one_off_survives_a_restart_of_observer() {
             OneOffRequest {
                 in_minutes: Some(30),
                 at: None,
+                replace_next: None,
+                message: None,
             },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
         )
         .await
         .unwrap()
@@ -1065,6 +1081,61 @@ async fn a_planned_one_off_survives_a_restart_of_observer() {
     observer.stop_observer().await;
 }
 
+#[tokio::test]
+async fn a_one_off_in_place_of_the_next_restart_survives_a_restart_of_observer_and_gives_it_back() {
+    let mut observer = Observer::new(false).await;
+    observer.supervision.start_server(&observer.owner).await.unwrap();
+    observer.state(ServerState::Online).await;
+    let later = observer.clock.now() + SignedDuration::from_hours(3);
+    let settings = ScheduleSettings {
+        enabled: true,
+        times: vec![later.strftime("%H:%M").to_string()],
+        time_zone: Some("UTC".to_owned()),
+        ..ScheduleSettings::default()
+    };
+    let version = None;
+    let saved = observer
+        .schedule
+        .change_settings(&observer.owner, ScheduleChange { settings, version })
+        .await
+        .unwrap();
+    let next = saved.next.unwrap().at;
+
+    let planned = observer
+        .schedule
+        .restart_once(
+            &observer.owner,
+            OneOffRequest {
+                in_minutes: Some(5),
+                at: None,
+                replace_next: Some(true),
+                message: None,
+            },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
+        )
+        .await
+        .unwrap();
+    observer.restart_observer().await;
+    let read_back = observer.schedule.status().borrow().clone();
+    let cancelled = observer.schedule.cancel_once(&observer.owner).await.unwrap();
+
+    let one_off = planned.one_off.clone().unwrap();
+    assert_eq!(one_off.replaces, Some(next));
+    assert_eq!(read_back.one_off, planned.one_off);
+    assert_eq!(read_back.upcoming, planned.upcoming);
+    assert_eq!(cancelled.next.map(|next| next.at), Some(next));
+    assert_eq!(cancelled.upcoming[0].skipped, None);
+    let planned = observer.audited(AuditAction::OneOffRestartPlanned).await;
+    assert_eq!(planned[0].details, json!({ "at": one_off.at, "replaces": next }));
+    let cancelled = observer.audited(AuditAction::OneOffRestartCancelled).await;
+    assert_eq!(
+        cancelled[0].details,
+        json!({ "at": one_off.at, "restored": next })
+    );
+    observer.stop_observer().await;
+}
+
 /// The schedule sleeps on a monotonic clock while its restarts are wall-clock instants. A clock
 /// that jumps past a restart's time makes it due at the next turn of the schedule's loop, and the
 /// changes of a busy server's status are such turns: they must not each start the wait over.
@@ -1080,7 +1151,11 @@ async fn a_restart_the_clock_jumped_past_begins_at_once_while_the_status_keeps_c
             OneOffRequest {
                 in_minutes: Some(2),
                 at: None,
+                replace_next: None,
+                message: None,
             },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
         )
         .await
         .unwrap();
@@ -1120,7 +1195,11 @@ async fn a_restart_whose_step_could_not_be_written_is_tried_again_while_the_stat
             OneOffRequest {
                 in_minutes: Some(2),
                 at: None,
+                replace_next: None,
+                message: None,
             },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
         )
         .await
         .unwrap();
@@ -2107,7 +2186,11 @@ async fn the_bridge_is_told_the_state_at_each_change_and_the_resources_hear_of_t
             OneOffRequest {
                 in_minutes: Some(45),
                 at: None,
+                replace_next: None,
+                message: None,
             },
+            ONCE_ROUTE.0,
+            ONCE_ROUTE.1,
         )
         .await
         .unwrap();

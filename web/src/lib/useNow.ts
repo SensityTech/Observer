@@ -18,3 +18,10 @@ export const secondsSince = (rfc3339: string, now: number) => {
     const seconds = Math.floor(Math.max(0, now - Date.parse(rfc3339)) / 1000);
     return seconds < 60 ? seconds : seconds - (seconds % 60);
 };
+
+/**
+ * Whole seconds from `now` until `rfc3339`, none once it passed. A part of a second more would show
+ * a restart planned in five minutes as six minutes ahead.
+ */
+export const secondsUntil = (rfc3339: string, now: number) =>
+    Math.max(0, Math.floor((Date.parse(rfc3339) - now) / 1000));

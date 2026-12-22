@@ -35,7 +35,7 @@ use tracing::{info, warn};
 
 use crate::artifacts::DownloadRate;
 use crate::audit::Record;
-use crate::{Caller, Clock, Error, Supervision};
+use crate::{Caller, Clock, Error, ReplacedRestart, Supervision};
 
 /// The first check waits a little, so that Observer's start does not wait on GitHub.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
@@ -74,8 +74,8 @@ pub struct Takeover {
     pub database_backup: PathBuf,
     /// FXServer runs now: the next Observer starts it again.
     pub fxserver: bool,
-    /// It takes the place of a scheduled restart: resources hear `scheduled`.
-    pub scheduled: bool,
+    /// The scheduled restart it takes the place of: resources hear `scheduled`.
+    pub scheduled: Option<ReplacedRestart>,
 }
 
 /// The update checks and installs. Clones share them.
@@ -652,11 +652,12 @@ async fn run_job(inner: Arc<Inner>, begun: Begun) {
     let scheduled = match when {
         UpdateWhen::ScheduledRestart if !hurry.is_cancelled() => {
             match wait_for_restart(&inner, &cancel, &hurry, automatic).await {
-                Some(scheduled) => scheduled,
-                None => return,
+                Waited::Restart(replaced) => Some(replaced),
+                Waited::Now => None,
+                Waited::Cancelled => return,
             }
         }
-        _ => false,
+        _ => None,
     };
     // Under the lock a cancel takes: past this, nothing stops the restart.
     let restarting = {
@@ -671,12 +672,16 @@ async fn run_job(inner: Arc<Inner>, begun: Begun) {
     if !restarting {
         return;
     }
-    let fxserver = scheduled || runs(inner.supervision.status().borrow().state);
+    let fxserver = scheduled.is_some() || runs(inner.supervision.status().borrow().state);
     let database_backup = match inner.db.backup(BackupKind::PreUpdate).await {
         Ok(backup) => backup,
         Err(error) => return inner.fail(&version, UpdateFailure::Io, &error).await,
     };
-    info!(version, scheduled, "Observer restarts into its new release");
+    info!(
+        version,
+        scheduled = scheduled.is_some(),
+        "Observer restarts into its new release"
+    );
     let takeover = Takeover {
         from: inner.current.to_string(),
         to: version.clone(),
@@ -767,16 +772,24 @@ async fn stage(
     }
 }
 
-/// Waits for the next scheduled restart, which the supervision hands over in its place: `true`
-/// then. Should FXServer stop meanwhile, nobody plays, and the install goes on at once, unless it
-/// began by itself: that one only ever takes the place of a scheduled restart. Once hurried, it
-/// goes on at once too: `false`. `None` once cancelled.
+/// How an install's wait for a scheduled restart ends.
+enum Waited {
+    /// The restart's time came, and the install takes its place.
+    Restart(ReplacedRestart),
+    Now,
+    Cancelled,
+}
+
+/// Waits for the next scheduled restart, which the supervision hands over in its place. Should
+/// FXServer stop meanwhile, nobody plays, and the install goes on at once, unless it began by
+/// itself: that one only ever takes the place of a scheduled restart. Once hurried, it goes on at
+/// once too.
 async fn wait_for_restart(
     inner: &Arc<Inner>,
     cancel: &CancellationToken,
     hurry: &CancellationToken,
     automatic: bool,
-) -> Option<bool> {
+) -> Waited {
     let (sender, mut takeover) = oneshot::channel();
     inner.supervision.hand_next_restart(sender);
     let mut status = inner.supervision.status();
@@ -786,15 +799,15 @@ async fn wait_for_restart(
         let running = runs(status.borrow_and_update().state);
         if !running && !automatic {
             inner.supervision.keep_next_restart();
-            return Some(false);
+            return Waited::Now;
         }
         let at = inner.next_restart();
         inner.update_job(|slot| slot.view.restart_at = at);
         tokio::select! {
-            taken = &mut takeover => return taken.is_ok().then_some(true),
+            taken = &mut takeover => return taken.map_or(Waited::Cancelled, Waited::Restart),
             () = hurry.cancelled() => {
                 inner.supervision.keep_next_restart();
-                return Some(false);
+                return Waited::Now;
             }
             () = cancel.cancelled() => {
                 inner.supervision.keep_next_restart();
@@ -802,16 +815,16 @@ async fn wait_for_restart(
                     let version = inner.state().job.as_ref().map(|slot| slot.view.version.clone()).unwrap_or_default();
                     inner.fail(&version, UpdateFailure::Interrupted, &"Observer is stopping").await;
                 }
-                return None;
+                return Waited::Cancelled;
             }
             changed = status.changed() => {
                 if changed.is_err() {
-                    return None;
+                    return Waited::Cancelled;
                 }
             }
             changed = schedule.changed() => {
                 if changed.is_err() {
-                    return None;
+                    return Waited::Cancelled;
                 }
             }
         }

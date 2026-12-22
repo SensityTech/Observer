@@ -676,7 +676,7 @@ async fn restarts_and_recoveries_go_through_the_work_with_their_cause_once_the_o
         Cause::Restart { by: by("grace") }
     );
     lab.state(State::Online).await;
-    lab.supervisor.restart_scheduled("observer").await.unwrap();
+    lab.supervisor.restart_scheduled("observer", None).await.unwrap();
     assert_eq!(
         lab.state(State::Starting).await,
         Cause::Scheduled { by: by("observer") }
@@ -834,8 +834,8 @@ async fn a_scheduled_restart_during_the_work_starts_it_over_with_the_launch_conf
 
     // As the schedule does: it hands over the launch of the build it applies, then restarts.
     lab.supervisor.configure(promoted.clone()).await;
-    lab.supervisor.restart_scheduled("observer").await.unwrap();
-    let again = lab.supervisor.restart_scheduled("observer").await;
+    lab.supervisor.restart_scheduled("observer", None).await.unwrap();
+    let again = lab.supervisor.restart_scheduled("observer", None).await;
 
     let scheduled = Cause::Scheduled { by: by("observer") };
     assert_eq!(again, Err(ControlError::Stopping));
@@ -888,7 +888,7 @@ async fn the_work_before_a_restart_begins_once_the_resources_that_held_the_stop_
         .unwrap();
     let asked = Instant::now();
 
-    lab.supervisor.restart_scheduled("observer").await.unwrap();
+    lab.supervisor.restart_scheduled("observer", None).await.unwrap();
     lab.state(State::Stopping).await;
     lab.state(State::Online).await;
 

@@ -649,7 +649,7 @@ async fn a_scheduled_restart_quits_with_the_scheduled_reason_then_starts_a_new_g
         by: "observer".to_owned(),
     };
 
-    lab.supervisor.restart_scheduled("observer").await.unwrap();
+    lab.supervisor.restart_scheduled("observer", None).await.unwrap();
 
     assert_eq!(lab.state(State::Stopping).await, scheduled);
     let notice = lab.console_until("observer:shuttingDown").await;
@@ -674,13 +674,13 @@ async fn a_scheduled_restart_never_starts_a_stopped_or_backing_off_server() {
     let mut backing_off = Lab::new(&[("fake_bind_error", "1")]).await;
     let mut stopping = Lab::online(&[]).await;
 
-    let of_a_stopped_server = stopped.supervisor.restart_scheduled("observer").await;
+    let of_a_stopped_server = stopped.supervisor.restart_scheduled("observer", None).await;
     backing_off.supervisor.start("test").await.unwrap();
     backing_off.state(State::Crashed).await;
-    let while_backing_off = backing_off.supervisor.restart_scheduled("observer").await;
+    let while_backing_off = backing_off.supervisor.restart_scheduled("observer", None).await;
     stopping.supervisor.stop("ada").await.unwrap();
     stopping.state(State::Stopping).await;
-    let while_stopping = stopping.supervisor.restart_scheduled("observer").await;
+    let while_stopping = stopping.supervisor.restart_scheduled("observer", None).await;
 
     assert_eq!(of_a_stopped_server, Err(ControlError::NotRunning));
     assert_eq!(while_backing_off, Err(ControlError::NotRunning));
@@ -701,6 +701,7 @@ async fn an_announcement_reaches_only_a_running_server_whose_bridge_reported() {
         at: 1_793_160_000_000,
         seconds_remaining: 60,
         reason: RestartSource::OneOff,
+        message: None,
     };
 
     let while_stopped = lab.supervisor.announce(event.clone()).await;
@@ -736,7 +737,7 @@ async fn an_announcement_reaches_only_a_running_server_whose_bridge_reported() {
 #[tokio::test]
 async fn a_shutdown_during_a_restart_notice_tells_resources_the_server_stays_down() {
     let mut lab = Lab::online(&[]).await;
-    lab.supervisor.restart_scheduled("observer").await.unwrap();
+    lab.supervisor.restart_scheduled("observer", None).await.unwrap();
     lab.state(State::Stopping).await;
 
     lab.shut_down(false).await;
@@ -2457,7 +2458,7 @@ async fn a_scheduled_restart_and_one_someone_planned_wait_for_the_resources_that
     for by in ["observer", "ada"] {
         let mut lab = holding(&["inventory"], &[("fake_release_ms", "700")], &[]).await;
 
-        lab.supervisor.restart_scheduled(by).await.unwrap();
+        lab.supervisor.restart_scheduled(by, None).await.unwrap();
 
         lab.stop_until(|stop| stop.holding == ["inventory"]).await;
         let ended = lab.event(stop_held).await;
@@ -2492,7 +2493,7 @@ async fn observer_stopping_waits_for_the_resources_that_hold_the_stop() {
         let asked = Instant::now();
 
         if scheduled {
-            lab.supervisor.shutdown_scheduled().await;
+            lab.supervisor.shutdown_scheduled(Some("Garage update")).await;
         } else {
             lab.supervisor.shutdown(false).await;
         }
@@ -2514,6 +2515,7 @@ async fn observer_stopping_waits_for_the_resources_that_hold_the_stop() {
             (&told[0]["reason"], &told[0]["maxDelayMs"]),
             (&reason.into(), &2000.into())
         );
+        assert_eq!(told[0]["message"].as_str(), scheduled.then_some("Garage update"));
     }
 }
 

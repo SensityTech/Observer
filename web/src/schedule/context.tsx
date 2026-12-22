@@ -6,6 +6,8 @@ import { useTopic } from '../live/context';
 type ScheduleState = {
     /** Null until the topic's snapshot, and while the link is down. */
     schedule: ScheduleStatus | null;
+    /** The last one known, for a window open on it to stay up while the link is down. */
+    last: ScheduleStatus | null;
     /** The account holds none of the permissions the topic needs. */
     refused: boolean;
     /**
@@ -15,15 +17,24 @@ type ScheduleState = {
     zone: string | null;
 };
 
-const ScheduleContext = createContext<ScheduleState>({ schedule: null, refused: false, zone: null });
+const NONE: ScheduleState = { schedule: null, last: null, refused: false, zone: null };
+
+const known = (schedule: ScheduleStatus): ScheduleState => ({
+    schedule,
+    last: schedule,
+    refused: false,
+    zone: schedule.zone,
+});
+
+const ScheduleContext = createContext(NONE);
 
 /** Follows `server.schedule` once for the whole shell, as the server's state is followed. */
 export function ScheduleProvider({ children }: { children: ReactNode }) {
-    const [state, setState] = useState<ScheduleState>({ schedule: null, refused: false, zone: null });
+    const [state, setState] = useState(NONE);
     useTopic('server.schedule', {
-        snapshot: (schedule) => setState({ schedule, refused: false, zone: schedule.zone }),
-        event: (schedule) => setState({ schedule, refused: false, zone: schedule.zone }),
-        refused: () => setState({ schedule: null, refused: true, zone: null }),
+        snapshot: (schedule) => setState(known(schedule)),
+        event: (schedule) => setState(known(schedule)),
+        refused: () => setState({ ...NONE, refused: true }),
         cleared: () => setState((current) => ({ ...current, schedule: null })),
     });
     return <ScheduleContext value={state}>{children}</ScheduleContext>;

@@ -525,7 +525,7 @@ async fn run_until_stopped(
     if let Err(error) = audit.record_stop(first.from).await {
         warn!(%error, "cannot audit the stop of Observer");
     }
-    let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
+    let scheduled = takeover.as_ref().and_then(|takeover| takeover.scheduled.clone());
     // Before they stop: the next Observer starts again those that ran.
     let others_ran = runs.others_running();
     runs.stop_fxservers(signals, first, scheduled).await;

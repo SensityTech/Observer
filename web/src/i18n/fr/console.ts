@@ -105,6 +105,7 @@ export const controls = section('controls', {
         `${list(resources)} n’${resources.length === 1 ? 'a' : 'ont'} pas libéré l’arrêt\u00a0: ce ${resources.length === 1 ? 'qu’elle enregistre' : 'qu’elles enregistrent'} encore peut être perdu.`,
     quitNowAudit: 'Le journal d’audit garde qui l’a fait, et les ressources laissées en plan.',
     confirmRestart: 'Redémarrer',
+    restartLater: 'Dans quelques minutes…',
     confirmStop: 'Arrêter le serveur',
     keepStoppedTitle: 'Garder FXServer arrêté\u202f?',
     keepStopped:

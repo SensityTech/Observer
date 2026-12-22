@@ -9,11 +9,12 @@ use jiff::SignedDuration;
 use observer_artifacts::releases::fake::{FakeRelease, latest_path, test_key};
 use observer_artifacts::test_server::{Reply, TestServer};
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
-use observer_domain::schedule::{ScheduleSettings, ScheduleStatus};
+use observer_domain::schedule::{RestartSource, ScheduleSettings, ScheduleStatus};
 use observer_domain::updates::{SIGNATURE, UpdateFailure};
 use observer_store::scratch::Scratch;
 
 use super::*;
+use crate::supervision::ScheduledRestart;
 use crate::{Accounts, AuditLog, Client, PasswordCost, Running, Servers, Setup};
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -25,6 +26,7 @@ struct Lab {
     clock: Clock,
     audit: AuditLog,
     owner: Caller,
+    supervision: Supervision,
     updates: Updates,
     task: Option<UpdatesTask>,
     takeovers: mpsc::Receiver<Takeover>,
@@ -93,12 +95,13 @@ impl Lab {
             executable,
             current: current.parse().unwrap(),
             development: false,
-            supervision,
+            supervision: supervision.clone(),
             schedule: schedule.subscribe(),
             runs_executable: false,
         })
         .await;
         Self {
+            supervision,
             audit: AuditLog::new(db.clone(), clock.clone()),
             db,
             dir,
@@ -234,7 +237,7 @@ async fn a_verified_release_is_handed_over_with_a_backup_of_the_database() {
     assert_eq!(takeover.sha256, swap::sha256(&takeover.staged).unwrap());
     assert!(takeover.database_backup.exists());
     assert!(!takeover.fxserver);
-    assert!(!takeover.scheduled);
+    assert_eq!(takeover.scheduled, None);
     assert_eq!(lab.updates.view().job.unwrap().step, UpdateStep::Restart);
     let started = lab.entries(AuditAction::ObserverUpdateStarted).await;
     assert_eq!(started.len(), 1);
@@ -561,8 +564,40 @@ async fn an_install_asked_now_hurries_the_one_waiting_for_the_scheduled_restart(
         .unwrap();
 
     assert_eq!(takeover.to, "0.2.0");
-    assert!(!takeover.scheduled);
+    assert_eq!(takeover.scheduled, None);
     assert_eq!(lab.updates.view().job.unwrap().when, UpdateWhen::Now);
+}
+
+#[tokio::test]
+async fn an_install_in_the_place_of_a_planned_restart_carries_why_it_was_planned() {
+    let mut lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    lab.job_at(UpdateStep::Wait).await;
+
+    lab.supervision
+        .restart_on_schedule(&ScheduledRestart {
+            at: lab.clock.now(),
+            source: RestartSource::OneOff,
+            by: "ada".to_owned(),
+            planned_by: Some("ada".to_owned()),
+            message: Some("Garage update".to_owned()),
+            local: "10:00 Europe/Paris".to_owned(),
+        })
+        .await
+        .unwrap();
+    let takeover = tokio::time::timeout(WAIT, lab.takeovers.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        takeover.scheduled,
+        Some(ReplacedRestart {
+            message: Some("Garage update".to_owned())
+        })
+    );
+    assert!(takeover.fxserver);
 }
 
 #[test]

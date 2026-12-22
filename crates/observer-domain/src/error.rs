@@ -155,7 +155,7 @@ pub enum ErrorCode {
     InvalidSchedule,
     /// The schedule has no restart ahead to skip.
     NothingToSkip,
-    /// The next restart of the schedule is skipped already.
+    /// A restart of the schedule is skipped already; one at a time.
     AlreadySkipped,
     /// No skipped restart is still ahead.
     NothingToRestore,
@@ -166,6 +166,9 @@ pub enum ErrorCode {
     DelayTooLong,
     /// No single restart is planned.
     NoOneOff,
+    /// A single restart in place of the schedule's next one has to come before the one after.
+    /// Params: `maxMinutes`, how far from now it can be at most.
+    OneOffTooLate,
     /// An install or an import runs already; one at a time.
     JobRunning,
     /// No install or import runs.
@@ -273,7 +276,8 @@ pub enum ErrorCode {
     InvalidKick,
     /// The kick message is empty or too long. Params: `maxMessage`.
     InvalidKickSettings,
-    /// An announcement or a direct message needs a text of 1 to `max` characters. Params: `max`.
+    /// An announcement or a direct message needs a text of 1 to `max` characters; the reason of a
+    /// single restart has as many at most. Params: `max`.
     InvalidMessage,
     /// No request waits under this code: answered already, or never made.
     AllowlistRequestNotFound,

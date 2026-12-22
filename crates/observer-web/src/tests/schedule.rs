@@ -92,6 +92,75 @@ async fn a_single_restart_takes_server_control_and_the_schedule_permission_is_no
 }
 
 #[tokio::test]
+async fn a_single_restart_that_decides_of_the_next_one_takes_the_schedule_permission_too() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let operator = server.member(&owner, "kenji", "8").await;
+    let planner = server.member(&owner, "grace", "18").await;
+
+    for replace_next in [true, false] {
+        let body = json!({ "inMinutes": 5, "replaceNext": replace_next });
+        let refused = server
+            .call(Method::PUT, ONCE, Some(&operator), Some(body.clone()))
+            .await;
+        let admitted = server.call(Method::PUT, ONCE, Some(&planner), Some(body)).await;
+
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+        assert_eq!(refused.json()["params"]["permission"], "scheduleManage");
+        assert_eq!(
+            (admitted.status, admitted.code()),
+            (StatusCode::CONFLICT, json!("server_not_running")),
+            "past the permissions: no server runs here"
+        );
+    }
+    let denied = server.schedule_entries("permission_denied").await;
+    assert_eq!(denied[0]["target"], "PUT /api/servers/default/schedule/once");
+    assert_eq!(denied[0]["details"], json!({ "permission": "scheduleManage" }));
+}
+
+#[tokio::test]
+async fn the_reason_of_a_single_restart_takes_no_other_permission_and_fits_one_short_line() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let operator = server.member(&owner, "kenji", "8").await;
+    let longest = "\u{1f600}".repeat(200);
+
+    for message in [
+        "Garage update".to_owned(),
+        format!("  {longest}\n"),
+        " \u{200b} ".to_owned(),
+        String::new(),
+    ] {
+        let planned = server
+            .call(
+                Method::PUT,
+                ONCE,
+                Some(&operator),
+                Some(json!({ "inMinutes": 5, "message": message })),
+            )
+            .await;
+        assert_eq!(
+            (planned.status, planned.code()),
+            (StatusCode::CONFLICT, json!("server_not_running")),
+            "past the checks, {message:?}: no server runs here"
+        );
+    }
+    let too_long = server
+        .call(
+            Method::PUT,
+            ONCE,
+            Some(&operator),
+            Some(json!({ "inMinutes": 5, "message": format!("{longest}!") })),
+        )
+        .await;
+    assert_eq!(
+        (too_long.status, too_long.code()),
+        (StatusCode::BAD_REQUEST, json!("invalid_message"))
+    );
+    assert_eq!(too_long.json()["params"]["max"], 200);
+}
+
+#[tokio::test]
 async fn changing_the_schedule_takes_the_password_again_and_audits_what_changed() {
     let server = Server::new().await;
     let owner = server.owner().await;

@@ -8,6 +8,10 @@ use observer_domain::schedule::{DelayRequest, OneOffRequest, ScheduleChange, Sch
 use crate::error::Failure;
 use crate::extract::{JsonBody, Server};
 
+/// The single restart's route as the table declares it, which a refused `SCHEDULE_MANAGE` is
+/// audited as.
+const ONCE_ROUTE: &str = "/servers/{server}/schedule/once";
+
 pub(crate) async fn change(
     Server(state): Server,
     Extension(caller): Extension<Caller>,
@@ -43,7 +47,16 @@ pub(crate) async fn restart_once(
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<OneOffRequest>,
 ) -> Result<Json<ScheduleStatus>, Failure> {
-    Ok(Json(state.schedule.restart_once(&caller, request).await?))
+    let status = state
+        .schedule
+        .restart_once(
+            &caller,
+            request,
+            "PUT",
+            &crate::gate::audited(ONCE_ROUTE, &state.id),
+        )
+        .await?;
+    Ok(Json(status))
 }
 
 pub(crate) async fn cancel_once(

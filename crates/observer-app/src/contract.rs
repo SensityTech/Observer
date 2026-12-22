@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use observer_domain::admission::AdmissionStatus;
-use observer_domain::schedule::ScheduleStatus;
+use observer_domain::schedule::{RestartSource, ScheduleStatus};
 use observer_fxserver::bridge::{
     self, AllowlistState, BridgeAction, ContractState, FilesHead, FolderChange, HealthState,
     MaintenanceState, ServerHealth, UpcomingRestart,
@@ -241,6 +241,11 @@ fn contract_state(
             warnings,
             by: next.by.clone(),
             delayed_from: next.delayed_from.map(Timestamp::as_millisecond),
+            message: schedule
+                .one_off
+                .as_ref()
+                .filter(|_| next.source == RestartSource::OneOff)
+                .and_then(|one_off| one_off.message.clone()),
         }
     });
     let maintenance = &admission.maintenance;

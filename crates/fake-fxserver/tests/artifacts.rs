@@ -54,6 +54,7 @@ const ARCHIVED: u32 = 99001;
 static ARCHIVE: LazyLock<Port> = LazyLock::new(Port::free);
 const COMMIT: &str = "0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607";
 const SELECTION_ROUTE: (&str, &str) = ("PUT", "/api/servers/default/artifacts/selection");
+const ONCE_ROUTE: (&str, &str) = ("PUT", "/api/servers/default/schedule/once");
 /// The build on probation crashes late enough that Observer has seen it online and read its
 /// number first, which a loaded machine can take a few seconds to do.
 const CRASH_ON_PROBATION: &str = "set fake_crash_after_ms 8000";
@@ -115,6 +116,7 @@ impl Lab {
             ScheduleSetup {
                 db: db.clone(),
                 clock: clock.clone(),
+                accounts: accounts.clone(),
                 supervision: supervision.clone(),
                 samples: None,
             },
@@ -707,8 +709,13 @@ async fn a_pending_build_outlives_the_return_to_the_last_healthy_build() {
     let one_off = OneOffRequest {
         in_minutes: Some(30),
         at: None,
+        replace_next: None,
+        message: None,
     };
-    lab.schedule.restart_once(&lab.owner, one_off).await.unwrap();
+    lab.schedule
+        .restart_once(&lab.owner, one_off, ONCE_ROUTE.0, ONCE_ROUTE.1)
+        .await
+        .unwrap();
     // The artifacts task sees the restart ahead through the schedule's status.
     tokio::time::sleep(Duration::from_millis(300)).await;
 
@@ -735,9 +742,11 @@ async fn a_pending_build_is_applied_at_the_scheduled_restart_only() {
     let one_off = OneOffRequest {
         in_minutes: Some(2),
         at: None,
+        replace_next: None,
+        message: None,
     };
     lab.schedule
-        .restart_once(&lab.owner, one_off.clone())
+        .restart_once(&lab.owner, one_off.clone(), ONCE_ROUTE.0, ONCE_ROUTE.1)
         .await
         .unwrap();
 
@@ -748,7 +757,10 @@ async fn a_pending_build_is_applied_at_the_scheduled_restart_only() {
             status.generation == 2 && status.state == ServerState::Online && status.build.is_some()
         })
         .await;
-    lab.schedule.restart_once(&lab.owner, one_off).await.unwrap();
+    lab.schedule
+        .restart_once(&lab.owner, one_off, ONCE_ROUTE.0, ONCE_ROUTE.1)
+        .await
+        .unwrap();
     lab.clock.advance(SignedDuration::from_mins(1));
     tokio::time::sleep(Duration::from_millis(300)).await;
     lab.clock.advance(SignedDuration::from_mins(1));

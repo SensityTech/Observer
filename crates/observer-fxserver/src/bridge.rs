@@ -179,6 +179,9 @@ pub enum BridgeEvent {
         at: i64,
         seconds_remaining: u64,
         reason: RestartSource,
+        /// Why the single restart happens, in the staff's words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     /// A restart announced in this run will not happen.
     RestartSkipped {
@@ -192,6 +195,8 @@ pub enum BridgeEvent {
         previous_at: i64,
         by: String,
         reason: RestartSource,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     /// Raised again, with the time left, when a stop overtakes a restart before `quit`: the
     /// latest one says what follows. `quit` comes after `delay_ms` once no resource holds the
@@ -201,6 +206,8 @@ pub enum BridgeEvent {
         max_delay_ms: u64,
         reason: StopReason,
         by: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     /// Once per run, when the files of its start are hashed: what changed since the start before.
     StartChanges {
@@ -505,6 +512,9 @@ pub struct UpcomingRestart {
     /// The schedule's own time for a restart someone delayed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delayed_from: Option<i64>,
+    /// Why the single restart happens, in the staff's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1179,6 +1189,7 @@ mod tests {
                 at: 0,
                 seconds_remaining: 0,
                 reason: RestartSource::Schedule,
+                message: Some(String::new()),
             },
             BridgeEvent::RestartSkipped {
                 at: 0,
@@ -1190,12 +1201,14 @@ mod tests {
                 previous_at: 0,
                 by: String::new(),
                 reason: RestartSource::OneOff,
+                message: Some(String::new()),
             },
             BridgeEvent::ShuttingDown {
                 delay_ms: 0,
                 max_delay_ms: 0,
                 reason: StopReason::Stop,
                 by: String::new(),
+                message: Some(String::new()),
             },
             BridgeEvent::StartChanges {
                 at: 0,
@@ -1688,6 +1701,7 @@ mod tests {
                 warnings: vec![15, 5, 1],
                 by: Some("alice".to_owned()),
                 delayed_from: Some(1_793_009_000_000),
+                message: Some("Garage update".to_owned()),
             }),
             maintenance: MaintenanceState {
                 on: true,
@@ -1716,7 +1730,8 @@ mod tests {
                         "reason": "oneOff",
                         "warnings": [15, 5, 1],
                         "by": "alice",
-                        "delayedFrom": 1_793_009_000_000_i64
+                        "delayedFrom": 1_793_009_000_000_i64,
+                        "message": "Garage update"
                     },
                     "maintenance": { "on": true, "at": 1_793_000_100_000_i64, "by": "bob" },
                     "allowlist": { "on": true }
@@ -1764,6 +1779,7 @@ mod tests {
             next_restart: Some(UpcomingRestart {
                 warnings: vec![u32::MAX; observer_domain::schedule::MAX_WARNINGS],
                 by: Some(name.clone()),
+                message: Some("\u{1f600}".repeat(observer_domain::schedule::MAX_RESTART_MESSAGE_CHARS)),
                 ..contract_state().next_restart.unwrap()
             }),
             maintenance: MaintenanceState {
@@ -2743,6 +2759,7 @@ end
             max_delay_ms: 60_000,
             reason: StopReason::Restart,
             by: "alice\";\r\n\\".to_owned(),
+            message: None,
         };
 
         let hex = event.encode();

@@ -61,6 +61,15 @@ describe('the French catalog', () => {
         ).toHaveProperty('common.copyBlockedValue', en.common.copyBlockedValue);
     });
 
+    it('should give a restart the article its time takes, alone or with its day', () => {
+        const { planner, planned, skipped } = fr.schedule;
+
+        expect(planner.insteadAbout('02:30')).toContain('Celui de 02:30 est sauté');
+        expect(planner.insteadAbout('22 déc. 02:30')).toContain('Celui du 22 déc. 02:30 est sauté');
+        expect(planned('22 déc. 02:30')).toBe('Prévu pour le 22 déc. 02:30.');
+        expect(skipped('02:30')).toBe('Le redémarrage de 02:30 est sauté.');
+    });
+
     it('should set French typography: no-break spaces before the high signs and inside guillemets', () => {
         const loose = strings(fr).filter((text) => / [:;!?»]|« /u.test(text));
 

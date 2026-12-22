@@ -11,35 +11,33 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Permission } from '../api/generated/Permission';
 import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import type { ServerStatus } from '../api/generated/ServerStatus';
-import { cancelOnce, delayNext, restartOnce, restoreSkipped, skipNext } from '../api/schedule';
+import { cancelOnce, delayNext, restoreSkipped, skipNext } from '../api/schedule';
 import { allows, useMe } from '../auth/me';
 import { Button, buttonVariants } from '../components/Button';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
-import { Dialog } from '../components/Dialog';
-import { TextField } from '../components/Field';
 import { Menu } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
-import { formatClock, formatDay, knownZone, zoneOffset } from '../i18n/format';
+import { knownZone } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
-import { useNow } from '../lib/useNow';
+import { secondsUntil, useNow } from '../lib/useNow';
 import { useSchedule } from '../schedule/context';
-import { minuteOf } from '../schedule/times';
+import { OnceDialog } from '../schedule/OnceDialog';
+import { dueAt, onceBlocked, skippedByHand, standingOf } from '../schedule/plan';
+import { useZoned } from '../schedule/useZoned';
 import { useServerStatus } from '../server/context';
 import { isRunning } from '../server/state';
 import { MovedSettings } from '../settings/Moved';
 
-const DELAYS = [15, 30, 60, 120];
-const ONCE_PRESETS = [5, 15, 30];
-const ONCE_MAX_MINUTES = 1440;
+const DELAYS = [5, 15, 30, 60, 120];
 const MEGABYTE = 1024 * 1024;
 
 type Outcome = {
@@ -51,16 +49,6 @@ type Outcome = {
 
 /** What an outcome of the Next restart card holds for: once these move on, it no longer does. */
 const restartsOf = (status: ScheduleStatus) => `${status.next?.at ?? ''} ${status.oneOff?.at ?? ''}`;
-
-/** A schedule time in the schedule's zone, as every screen shows it. */
-const useZoned = (zone: string) => {
-    const { locale } = useI18n();
-    return {
-        clock: (instant: string | number) => formatClock(locale, instant, zone),
-        day: (instant: string | number) => formatDay(locale, instant, zone),
-        offset: (instant: string | number) => zoneOffset(locale, zone, instant),
-    };
-};
 
 export function SchedulePage() {
     const { t } = useI18n();
@@ -115,13 +103,11 @@ export function SchedulePage() {
 }
 
 function ZoneNote({ zone, now }: { zone: string; now: number }) {
-    const { t } = useI18n();
-    const { offset } = useZoned(zone);
-    const known = knownZone(zone) === zone;
+    const { note } = useZoned(zone);
     return (
         <span className="inline-flex items-center gap-1.5 text-ui text-ink-3">
             <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
-            {known ? t.schedule.zone(zone, offset(now)) : t.schedule.zoneUnknown(zone)}
+            {note(now)}
         </span>
     );
 }
@@ -179,9 +165,9 @@ function NextRestart({
     const refocus = useRef(false);
     const canPlan = allows(me, Permission.ScheduleManage);
     const canRestart = allows(me, Permission.ServerControl);
-    const running = server !== null && server.state !== 'stopped' && server.state !== 'crashLoop';
     const next = schedule.next;
-    const skipped = schedule.upcoming.find((occurrence) => occurrence.skipped?.kind === 'manual');
+    const skipped = skippedByHand(schedule);
+    const standing = standingOf(schedule);
     const restarts = restartsOf(schedule);
     const [seen, setSeen] = useState(restarts);
     if (seen !== restarts) {
@@ -217,27 +203,18 @@ function NextRestart({
     const pending = (label: string) => action.isPending && action.variables?.label === label;
     const planReason = canPlan ? null : t.schedule.notPermittedPlan;
     const skipReason =
-        planReason ??
-        (skipped === undefined ? null : t.schedule.oneSkip(zoned.clock(skipped.delayed?.to ?? skipped.at)));
-    const onceReason = !canRestart
-        ? t.schedule.notPermittedOnce
-        : !running
-          ? t.schedule.notRunning
-          : server.state === 'stopping'
-            ? t.schedule.stoppingOnce
-            : server.state === 'hung'
-              ? t.schedule.hungOnce
-              : null;
+        planReason ?? (skipped === undefined ? null : t.schedule.oneSkip(zoned.clock(dueAt(skipped))));
+    const onceReason = onceBlocked(t, server, canRestart);
 
     const skip = () =>
         action.mutate({
             label: t.schedule.skip,
             call: skipNext,
             done: (status) => {
-                const found = status.upcoming.find((each) => each.skipped?.kind === 'manual');
+                const found = skippedByHand(status);
                 return found === undefined
                     ? t.schedule.fromSchedule
-                    : t.schedule.skipped(zoned.clock(found.delayed?.to ?? found.at));
+                    : t.schedule.skipped(zoned.clock(dueAt(found)));
             },
         });
     const delay = (minutes: number) =>
@@ -282,7 +259,10 @@ function NextRestart({
             </div>
         );
     } else {
-        const left = format.duration(Math.max(0, Date.parse(next.at) - now) / 1000);
+        const left = format.duration(secondsUntil(next.at, now));
+        const stands =
+            standing !== null &&
+            t.schedule.planner.standings[standing.standing](zoned.moment(dueAt(standing.other), now));
         const memory = next.source === 'oneOff' ? (schedule.oneOff?.memory ?? null) : null;
         const source =
             memory !== null
@@ -296,9 +276,22 @@ function NextRestart({
             <div className="flex flex-col gap-1">
                 <p className="font-mono text-tile text-ink tabular-nums">{zoned.clock(next.at)}</p>
                 <p className="text-body text-ink-2">{t.schedule.when(zoned.day(next.at), left)}</p>
-                <p className="text-small text-ink-3">{source}</p>
+                <p className="text-small text-ink-3">
+                    {source} {next.source === 'oneOff' && stands}
+                </p>
                 {next.source === 'schedule' && schedule.settings.skipWhenEmpty && (
                     <p className="text-small text-ink-3">{t.schedule.skipsWhenEmpty}</p>
+                )}
+                {next.source === 'schedule' && schedule.oneOff !== null && (
+                    <p className="text-small text-ink-3">
+                        {t.schedule.plannedToo(zoned.moment(schedule.oneOff.at, now), schedule.oneOff.by)}{' '}
+                        {stands}
+                    </p>
+                )}
+                {schedule.oneOff !== null && schedule.oneOff.message !== null && (
+                    <p className="text-small wrap-anywhere text-ink-2">
+                        {t.schedule.reasonGiven(schedule.oneOff.message)}
+                    </p>
                 )}
             </div>
         );
@@ -372,8 +365,7 @@ function NextRestart({
                                 action.mutate({
                                     label: t.schedule.restore,
                                     call: restoreSkipped,
-                                    done: () =>
-                                        t.schedule.restored(zoned.clock(skipped.delayed?.to ?? skipped.at)),
+                                    done: () => t.schedule.restored(zoned.clock(dueAt(skipped))),
                                 })
                             }
                             onBlocked={blocked}
@@ -406,7 +398,7 @@ function NextRestart({
             </div>
             {planning && (
                 <OnceDialog
-                    zone={schedule.zone}
+                    schedule={schedule}
                     onClose={() => setPlanning(false)}
                     onPlanned={(status) =>
                         status.oneOff !== null &&
@@ -424,136 +416,6 @@ function NextRestart({
                 />
             )}
         </Card>
-    );
-}
-
-function OnceDialog({
-    zone,
-    onClose,
-    onPlanned,
-}: {
-    zone: string;
-    onClose: () => void;
-    onPlanned: (status: ScheduleStatus) => void;
-}) {
-    const { t } = useI18n();
-    const [mode, setMode] = useState<'in' | 'at'>('in');
-    const [minutes, setMinutes] = useState('15');
-    const [time, setTime] = useState('');
-    const [problem, setProblem] = useState<string | null>(null);
-    const hint = useId();
-    const plan = useMutation({
-        mutationFn: () =>
-            restartOnce(mode === 'in' ? { inMinutes: Number(minutes) } : { at: time.slice(0, 5) }),
-        onSuccess: (status) => {
-            onPlanned(status);
-            onClose();
-        },
-    });
-
-    return (
-        <Dialog
-            title={t.schedule.onceTitle}
-            onClose={onClose}
-            closeOnBackdrop={false}
-            onSubmit={() => {
-                // Said here, by the field: Observer would refuse these as a malformed request.
-                const count = Number(minutes);
-                if (
-                    mode === 'in' &&
-                    (minutes.trim() === '' ||
-                        !Number.isInteger(count) ||
-                        count < 1 ||
-                        count > ONCE_MAX_MINUTES)
-                ) {
-                    setProblem(t.schedule.onceRange);
-                } else if (mode === 'at' && minuteOf(time.slice(0, 5)) === null) {
-                    setProblem(t.schedule.onceTimeRequired);
-                } else {
-                    plan.mutate();
-                }
-            }}
-            footer={
-                <>
-                    <Button tone="ghost" onClick={onClose}>
-                        {t.common.cancel}
-                    </Button>
-                    <Button type="submit" tone="ink" icon={RotateCw} pending={plan.isPending}>
-                        {t.schedule.onceSubmit}
-                    </Button>
-                </>
-            }
-        >
-            <div className="flex flex-col gap-4">
-                <Segmented
-                    legend={t.schedule.onceWhen}
-                    name="once-mode"
-                    options={[
-                        { value: 'in', label: t.schedule.onceIn },
-                        { value: 'at', label: t.schedule.onceAt },
-                    ]}
-                    value={mode}
-                    onChange={(next) => {
-                        setMode(next);
-                        setProblem(null);
-                    }}
-                />
-                {mode === 'in' ? (
-                    <div className="flex flex-col gap-2">
-                        <TextField
-                            label={t.schedule.onceMinutes}
-                            describedBy={hint}
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            max={ONCE_MAX_MINUTES}
-                            value={minutes}
-                            error={problem ?? undefined}
-                            onChange={(event) => {
-                                setMinutes(event.target.value);
-                                setProblem(null);
-                            }}
-                        />
-                        <div className="flex flex-wrap gap-2">
-                            {ONCE_PRESETS.map((preset) => (
-                                <Button
-                                    key={preset}
-                                    size="sm"
-                                    tone={String(preset) === minutes ? 'ink' : 'secondary'}
-                                    aria-pressed={String(preset) === minutes}
-                                    className="max-md:flex-1"
-                                    onClick={() => {
-                                        setMinutes(String(preset));
-                                        setProblem(null);
-                                    }}
-                                >
-                                    {t.schedule.onceMinutesShort(preset)}
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                ) : (
-                    <TextField
-                        label={t.schedule.onceTime}
-                        describedBy={hint}
-                        hint={zone}
-                        type="time"
-                        className="max-w-48"
-                        inputClassName="font-mono"
-                        value={time}
-                        error={problem ?? undefined}
-                        onChange={(event) => {
-                            setTime(event.target.value);
-                            setProblem(null);
-                        }}
-                    />
-                )}
-                <p id={hint} className="text-small text-ink-3">
-                    {t.schedule.onceHint}
-                </p>
-                {plan.isError && <Notice tone="danger">{errorMessage(t, plan.error)}</Notice>}
-            </div>
-        </Dialog>
     );
 }
 
@@ -575,12 +437,13 @@ function Upcoming({
         schedule.settings.enabled &&
         schedule.settings.mode === 'interval' &&
         !(server !== null && isRunning(server.state));
+    const empty = schedule.next === null ? t.schedule.upcomingEmpty : t.schedule.upcomingNoOther;
 
     return (
         <Card id="schedule-upcoming" icon={History} title={t.schedule.upcomingTitle}>
             {schedule.upcoming.length === 0 ? (
                 <p className="text-center text-ui text-ink-3">
-                    {waiting ? t.schedule.countsFromStart : t.schedule.upcomingEmpty}
+                    {waiting ? t.schedule.countsFromStart : empty}
                 </p>
             ) : (
                 <ul className="flex flex-col divide-y divide-line">
@@ -588,6 +451,8 @@ function Upcoming({
                         const clock = zoned.clock(occurrence.at);
                         const offset = zoned.offset(occurrence.at);
                         const moved = known && occurrence.time !== null && occurrence.time !== clock;
+                        const replacedBy =
+                            schedule.oneOff?.replaces === occurrence.at ? schedule.oneOff : null;
                         return (
                             <li
                                 key={occurrence.at}
@@ -597,7 +462,9 @@ function Upcoming({
                                 <span
                                     className={cn(
                                         'font-mono text-ui tabular-nums',
-                                        occurrence.skipped === null ? 'text-ink' : 'text-ink-3 line-through',
+                                        occurrence.skipped === null && replacedBy === null
+                                            ? 'text-ink'
+                                            : 'text-ink-3 line-through',
                                     )}
                                 >
                                     {clock}
@@ -606,7 +473,10 @@ function Upcoming({
                                     )}
                                 </span>
                                 <span className="flex flex-wrap gap-1.5">
-                                    {occurrence.skipped?.kind === 'manual' && (
+                                    {replacedBy !== null && (
+                                        <Chip>{t.schedule.replacedBy(zoned.moment(replacedBy.at, now))}</Chip>
+                                    )}
+                                    {replacedBy === null && occurrence.skipped?.kind === 'manual' && (
                                         <Chip>{t.schedule.skippedBy(occurrence.skipped.by)}</Chip>
                                     )}
                                     {occurrence.skipped?.kind === 'recentStart' && (
@@ -629,43 +499,5 @@ function Upcoming({
                 </ul>
             )}
         </Card>
-    );
-}
-
-function Segmented<T extends string>({
-    legend,
-    name,
-    options,
-    value,
-    onChange,
-}: {
-    legend: string;
-    name: string;
-    options: { value: T; label: string }[];
-    value: T;
-    onChange: (value: T) => void;
-}) {
-    return (
-        <fieldset className="flex min-w-0 flex-col">
-            <legend className="mb-1.5 text-ui font-medium text-ink">{legend}</legend>
-            <div className="inline-flex max-w-full gap-0.5 self-start rounded-control border border-line bg-surface-2 p-0.75">
-                {options.map((option) => (
-                    <label
-                        key={option.value}
-                        className="inline-flex h-6.5 cursor-pointer items-center justify-center rounded-[7px] px-2.5 text-small font-medium text-ink-3 transition-colors hover:text-ink has-checked:bg-raise has-checked:text-ink has-checked:shadow-[var(--elev-sm),0_0_0_1px_var(--line)] has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-accent max-md:h-11 max-md:min-w-11 max-md:px-3.5"
-                    >
-                        <input
-                            type="radio"
-                            name={name}
-                            value={option.value}
-                            className="sr-only"
-                            checked={value === option.value}
-                            onChange={() => onChange(option.value)}
-                        />
-                        {option.label}
-                    </label>
-                ))}
-            </div>
-        </fieldset>
     );
 }

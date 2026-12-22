@@ -202,6 +202,14 @@ describe('auditDetails', () => {
         );
     });
 
+    it('should give the time of the restart a single one took the place of, and of the one brought back', () => {
+        const at = '2026-10-29T03:00:00.000Z';
+        const time = formatTimestamp(new Date(at));
+        expect(auditDetails(en, format, { replaces: at })).toBe(`In place of: ${time}`);
+        expect(auditDetails(en, format, { restored: at })).toBe(`Brought back: ${time}`);
+        expect(auditDetails(en, format, { at, message: 'Garage update' })).toContain('Garage update');
+    });
+
     it('should word the schedule settings in minutes, a zone left unset as the host one, and what a change dropped', () => {
         expect(
             auditDetails(en, format, {

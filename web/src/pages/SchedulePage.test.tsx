@@ -71,6 +71,9 @@ const ONLINE = {
     stop: null,
 };
 
+/** For a sentence another follows, in the same line. */
+const startingWith = (sentence: string) => (text: string) => text.startsWith(sentence);
+
 /** The text of what a field is described by, element by element. */
 const described = (field: HTMLElement) =>
     (field.getAttribute('aria-describedby') ?? '')
@@ -178,10 +181,10 @@ describe('SchedulePage', () => {
             ...SCHEDULE,
             settings: { ...SCHEDULE.settings, skipWhenEmpty: true },
             next: { at: '2026-10-28T22:10:00Z', source: 'oneOff', by: 'observer', delayedFrom: null },
-            oneOff: { at: '2026-10-28T22:10:00Z', by: 'observer', memory },
+            oneOff: { at: '2026-10-28T22:10:00Z', by: 'observer', memory, replaces: null, message: null },
         });
-        expect(planned.getByText(en.schedule.oneOffMemory('9.5 GB', '8 GB'))).not.toBeNull();
-        expect(planned.queryByText(en.schedule.oneOff('observer'))).toBeNull();
+        expect(planned.getByText(startingWith(en.schedule.oneOffMemory('9.5 GB', '8 GB')))).not.toBeNull();
+        expect(planned.queryByText(startingWith(en.schedule.oneOff('observer')))).toBeNull();
         expect(planned.queryByText(en.schedule.skipsWhenEmpty)).toBeNull();
         planned.live.stop();
     });
@@ -271,7 +274,7 @@ describe('SchedulePage', () => {
         const planned: ScheduleStatus = {
             ...SCHEDULE,
             next: { at: '2026-10-28T22:15:00Z', source: 'oneOff', by: 'kenji', delayedFrom: null },
-            oneOff: { at: '2026-10-28T22:15:00Z', by: 'kenji', memory: null },
+            oneOff: { at: '2026-10-28T22:15:00Z', by: 'kenji', memory: null, replaces: null, message: null },
         };
         vi.stubGlobal(
             'fetch',
@@ -325,6 +328,70 @@ describe('SchedulePage', () => {
         const once = described(within(getByRole('dialog')).getByLabelText(en.schedule.onceMinutes));
 
         expect(once).toBe(en.schedule.onceHint);
+        live.stop();
+    });
+
+    it('should say which restart a single one replaces, by the card and in the list', async () => {
+        vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+        const { getByText, queryByText, live } = await page('1', {
+            ...SCHEDULE,
+            next: { at: '2026-10-28T22:05:00Z', source: 'oneOff', by: 'kenji', delayedFrom: null },
+            upcoming: SCHEDULE.upcoming.slice(0, 1).map((occurrence) => ({
+                ...occurrence,
+                skipped: { kind: 'manual' as const, by: 'kenji' },
+            })),
+            oneOff: {
+                at: '2026-10-28T22:05:00Z',
+                by: 'kenji',
+                memory: null,
+                replaces: SCHEDULE.next!.at,
+                message: 'Garage update',
+            },
+        });
+
+        expect(
+            getByText(
+                `${en.schedule.oneOff('kenji')} ${en.schedule.planner.standings.instead('29 Oct 04:00')}`,
+            ),
+        ).not.toBeNull();
+        expect(getByText(en.schedule.reasonGiven('Garage update'))).not.toBeNull();
+        expect(getByText(en.schedule.replacedBy('23:05'))).not.toBeNull();
+        expect(queryByText(en.schedule.skippedBy('kenji'))).toBeNull();
+        live.stop();
+    });
+
+    it('should say so too of one that comes too soon after the single one to happen', async () => {
+        vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+        const { getByText, live } = await page('1', {
+            ...SCHEDULE,
+            next: { at: '2026-10-28T22:05:00Z', source: 'oneOff', by: 'kenji', delayedFrom: null },
+            upcoming: SCHEDULE.upcoming.slice(0, 1).map((occurrence) => ({ ...occurrence, skipped: null })),
+            oneOff: {
+                at: '2026-10-28T22:05:00Z',
+                by: 'kenji',
+                memory: null,
+                replaces: SCHEDULE.next!.at,
+                message: null,
+            },
+        });
+
+        const chip = getByText(en.schedule.replacedBy('23:05'));
+        const row = within(chip.closest('li')!);
+        expect(row.getByText('04:00').className).toContain('line-through');
+        live.stop();
+    });
+
+    it('should say the next restart drops a single one planned after it', async () => {
+        const { getByText, live } = await page('1', {
+            ...SCHEDULE,
+            oneOff: { at: '2026-10-29T05:00:00Z', by: 'kenji', memory: null, replaces: null, message: null },
+        });
+
+        expect(
+            getByText(
+                `${en.schedule.plannedToo('29 Oct 06:00', 'kenji')} ${en.schedule.planner.standings.after('29 Oct 04:00')}`,
+            ),
+        ).not.toBeNull();
         live.stop();
     });
 

@@ -224,7 +224,7 @@ async fn main() -> ExitCode {
     let result = match Config::load(&cli.config) {
         Ok(config) => {
             let command = cli.command.unwrap_or(Command::Run(RunCommand::default()));
-            perform(config, command, &cli.config).await
+            Box::pin(perform(config, command, &cli.config)).await
         }
         Err(error) => Err(error),
     };

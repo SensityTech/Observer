@@ -15,9 +15,9 @@ use observer_app::{
     DebugCounts, DebugSetup, DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities,
     EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation,
     ModerationSetup, OtherServers, OwnPaths, PRE_LAUNCH_LIMIT, Players, PlayersSetup, Recordings,
-    RecordingsSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ScheduleTimings, ServerPlace, Servers,
-    Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
-    feed_bridge, updates,
+    RecordingsSetup, ReplacedRestart, Running, Schedule, ScheduleSetup, ScheduleTask, ScheduleTimings,
+    ServerPlace, Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup,
+    Views, ViewsSetup, feed_bridge, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -237,6 +237,7 @@ impl ServerRun {
             ScheduleSetup {
                 db: db.clone(),
                 clock: clock.clone(),
+                accounts: accounts.clone(),
                 supervision: supervision.clone(),
                 samples: metrics
                     .as_ref()
@@ -591,9 +592,14 @@ impl ServerRun {
         self.backups.stopping();
     }
 
-    /// Stops FXServer for good, shortened while `shortened` holds true. The panel keeps serving
-    /// meanwhile, so that it shows the stop as it happens.
-    pub async fn stop_fxserver(&mut self, scheduled: bool, mut shortened: watch::Receiver<bool>) {
+    /// Stops FXServer for good, shortened while `shortened` holds true, in the place of the
+    /// restart `scheduled` if any. The panel keeps serving meanwhile, so that it shows the stop as it
+    /// happens.
+    pub async fn stop_fxserver(
+        &mut self,
+        scheduled: Option<ReplacedRestart>,
+        mut shortened: watch::Receiver<bool>,
+    ) {
         // A running job is cancelled first, then the schedule: it must not restart a server
         // Observer is stopping.
         if let Some(building) = self.building.take() {
@@ -603,8 +609,8 @@ impl ServerRun {
             scheduling.close().await;
         }
         let mut short = *shortened.borrow();
-        if scheduled {
-            self.supervision.shutdown_scheduled().await;
+        if let Some(restart) = &scheduled {
+            self.supervision.shutdown_scheduled(restart).await;
         } else {
             self.supervision.shutdown(short).await;
         }
@@ -663,7 +669,7 @@ impl ServerRun {
     pub async fn remove(mut self) -> anyhow::Result<()> {
         self.stopping().await;
         let (_never, shortened) = watch::channel(false);
-        self.stop_fxserver(false, shortened).await;
+        self.stop_fxserver(None, shortened).await;
         let dir = self.dir.clone();
         self.close().await.finish().await?;
         set_aside(&dir).await
@@ -882,14 +888,19 @@ impl Runs {
 
     /// Stops every FXServer at once, as `first` asked; a second request that shortens the stop
     /// shortens each.
-    pub async fn stop_fxservers(&mut self, signals: &mut Signals, first: StopRequest, scheduled: bool) {
+    pub async fn stop_fxservers(
+        &mut self,
+        signals: &mut Signals,
+        first: StopRequest,
+        scheduled: Option<ReplacedRestart>,
+    ) {
         let (shorten, shortened) = watch::channel(first.shortened);
         let stops: Vec<JoinHandle<ServerRun>> = std::mem::take(&mut self.servers)
             .into_iter()
             .map(|mut run| {
                 let shortened = shortened.clone();
                 // An update waits for the default server's planned restart; the others stop then.
-                let scheduled = scheduled && run.id == Servers::DEFAULT;
+                let scheduled = scheduled.clone().filter(|_| run.id == Servers::DEFAULT);
                 tokio::spawn(async move {
                     run.stop_fxserver(scheduled, shortened).await;
                     run

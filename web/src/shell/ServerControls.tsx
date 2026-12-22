@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import {
+    CalendarClock,
     ChevronDown,
     Construction,
     Ellipsis,
@@ -27,6 +28,9 @@ import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useNow } from '../lib/useNow';
 import { AnnounceDialog, KickAllDialog } from '../moderation/dialogs';
+import { useSchedule } from '../schedule/context';
+import { mayPlan } from '../schedule/plan';
+import { PlannerDialog } from '../schedule/Planner';
 import { useServerStatus } from '../server/context';
 import { blocked, isRunning, type Action } from '../server/state';
 import { MaintenanceButton, MaintenanceDialog, useMaintenanceOffer } from './Maintenance';
@@ -42,19 +46,22 @@ const SEND = { start: startServer, stop: stopServer, restart: restartServer } sa
  * and before them the way into maintenance mode for an account that controls the server.
  * A button that cannot act now stays in the tab order, marked disabled; pressed, it says why below,
  * since a touch screen or the keyboard never shows its title. Stop and Restart ask first, since
- * players are disconnected. While the server runs, a menu holds what reaches every player at once:
- * an announcement, and a kick of everyone, for the accounts that may send them. While resources
- * hold a stop, a line under the card names them. On a phone, every action is in one menu, under the
- * build and the next restart that the status line leaves out there.
+ * players are disconnected, and a restart can be planned a few minutes ahead instead. While the
+ * server runs, a menu holds what reaches every player at once: an announcement, and a kick of
+ * everyone, for the accounts that may send them. While resources hold a stop, a line under the card
+ * names them. On a phone, every action is in one menu, under the build and the next restart that the
+ * status line leaves out there, and so is the restart planner.
  */
 export function ServerControls() {
     const { t } = useI18n();
     const me = useMe();
     const { status } = useServerStatus();
+    const { schedule, last } = useSchedule();
     const [confirming, setConfirming] = useState<Action | null>(null);
     const [failure, setFailure] = useState<{ tone: 'warning' | 'danger'; text: string } | null>(null);
     const [reaching, setReaching] = useState<'announce' | 'kickAll' | null>(null);
     const [maintaining, setMaintaining] = useState(false);
+    const [planning, setPlanning] = useState(false);
     const permitted = allows(me, Permission.ServerControl);
     const phone = useMedia(PHONE);
     const offer = useMaintenanceOffer();
@@ -142,6 +149,15 @@ export function ServerControls() {
         running
             ? { label: label.restart, icon: RotateCw, onSelect: () => act('restart') }
             : { label: label.start, icon: Play, onSelect: () => act('start') },
+        ...(schedule !== null && mayPlan(me)
+            ? [
+                  {
+                      label: t.schedule.planner.menu,
+                      icon: CalendarClock,
+                      onSelect: () => setPlanning(true),
+                  },
+              ]
+            : []),
         { label: label.stop, icon: Square, onSelect: () => act('stop') },
         ...(permitted && offer !== null
             ? [{ label: t.maintenance.button, icon: Construction, onSelect: () => setMaintaining(true) }]
@@ -221,6 +237,19 @@ export function ServerControls() {
                     onClose={() => setConfirming(null)}
                     footer={
                         <>
+                            {confirming === 'restart' && schedule !== null && (
+                                <Button
+                                    tone="ghost"
+                                    icon={CalendarClock}
+                                    className="mr-auto max-md:mr-0 max-md:basis-full"
+                                    onClick={() => {
+                                        setConfirming(null);
+                                        setPlanning(true);
+                                    }}
+                                >
+                                    {t.controls.restartLater}
+                                </Button>
+                            )}
                             <Button tone="ghost" onClick={() => setConfirming(null)}>
                                 {t.common.cancel}
                             </Button>
@@ -252,6 +281,9 @@ export function ServerControls() {
             )}
             {maintaining && offer !== null && (
                 <MaintenanceDialog passes={offer} onClose={() => setMaintaining(false)} />
+            )}
+            {planning && last !== null && (
+                <PlannerDialog schedule={last} onClose={() => setPlanning(false)} />
             )}
             {reaching === 'announce' && <AnnounceDialog onClose={() => setReaching(null)} />}
             {reaching === 'kickAll' && <KickAllDialog onClose={() => setReaching(null)} />}

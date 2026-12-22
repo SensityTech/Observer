@@ -20,6 +20,9 @@ export const delayNext = (minutes: number) => send<ScheduleStatus>('POST', `${PA
 export const restartOnce = (request: OneOffRequest) => send<ScheduleStatus>('PUT', `${PATH()}/once`, request);
 export const cancelOnce = () => send<ScheduleStatus>('DELETE', `${PATH()}/once`);
 
+/** The most characters the reason of a single restart takes. */
+export const MAX_RESTART_MESSAGE = 200;
+
 /** txAdmin's warnings, which Observer starts from. */
 export const DEFAULT_WARNINGS = [30, 15, 10, 5, 4, 3, 2, 1];
 

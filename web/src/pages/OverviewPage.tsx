@@ -20,7 +20,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
 import { lazyCodeOf } from '../lib/lazyCode';
-import { useNow } from '../lib/useNow';
+import { secondsUntil, useNow } from '../lib/useNow';
 import { LiveMetricsProvider } from '../metrics/live';
 import { ComingUp, Recent } from '../overview/Agenda';
 import { Attention, useAttention } from '../overview/Attention';
@@ -218,9 +218,7 @@ function StateNotice({ status }: { status: ServerStatus }) {
                 </output>
                 {status.restartAt !== null && (
                     <p className="text-small text-ink-3">
-                        {t.server_state.restartIn(
-                            format.duration(Math.max(0, Date.parse(status.restartAt) - now) / 1000),
-                        )}
+                        {t.server_state.restartIn(format.duration(secondsUntil(status.restartAt, now)))}
                     </p>
                 )}
                 {me.isOwner && (

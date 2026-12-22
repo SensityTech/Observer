@@ -127,6 +127,7 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
+import type { Standing } from '../schedule/plan';
 import type { WordKind } from '../console/complete';
 import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
@@ -1580,6 +1581,7 @@ export const en = {
         issueOf: (subject: string, problem: string) => `${subject}: ${problem}`,
         fromSchedule: 'From the schedule.',
         oneOff: (by: string) => `One-off, planned by ${by}.`,
+        plannedToo: (time: string, by: string) => `${by} also planned a single restart for ${time}.`,
         oneOffMemory: (used: string, limit: string) =>
             `Planned by Observer: FXServer used ${used}, past its ${limit} limit.`,
         skipsWhenEmpty: 'Skipped if no one is online at its time.',
@@ -1623,12 +1625,48 @@ export const en = {
         onceSubmit: 'Plan the restart',
         onceRange: `A whole number of minutes, from 1 to ${formatNumber('en', 1440)}.`,
         onceTimeRequired: 'Pick a time, hours and minutes.',
+        reason: 'Reason, for the players',
+        reasonHint: 'Sent to your resources with each warning and at the stop.',
+        reasonGiven: (reason: string) => `Reason: ${reason}`,
+        reasonSave: 'Save',
+        reasonSaved: 'The reason is saved.',
         upcomingTitle: 'Upcoming',
         upcomingEmpty: 'No restart ahead.',
+        upcomingNoOther: 'No other restart ahead.',
         skippedBy: (by: string) => `Skipped by ${by}`,
         skippedStart: (time: string) => `Skipped: FXServer started at ${time}`,
         delayedTo: (time: string) => `Delayed to ${time}`,
         moved: 'Moved by the clock change',
+        replacedBy: (time: string) => `Replaced by the restart at ${time}`,
+        planner: {
+            title: 'Plan a restart',
+            open: 'plan or move a restart',
+            menu: 'Plan a restart…',
+            restartIn: 'Restart in',
+            changeTo: 'Change it to',
+            anotherTime: 'Another time…',
+            instead: 'Instead of the next one',
+            insteadAbout: (when: string) => `${when} is skipped, and comes back if you cancel.`,
+            insteadOfInterval: (when: string) =>
+                `Instead of ${when}. The interval then counts from this one.`,
+            beforeUnlessSoon: (when: string, amount: string) =>
+                `${when} still happens, unless it comes less than ${amount} after.`,
+            standings: {
+                instead: (when) => `Instead of ${when}, which is skipped.`,
+                after: (when) => `${when} comes first, and drops this one.`,
+                before: (when) => `${when} still happens.`,
+                startsOver: () => 'The interval then counts from this one.',
+            } satisfies Record<Standing, (when: string) => string>,
+            cancel: 'Cancel the restart',
+            skip: (when: string) => `Skip ${when}`,
+            restore: (when: string) => `Restore ${when}`,
+            scheduledFor: (when: string) => `Scheduled for ${when}`,
+            later: (amount: string) => `+${amount}`,
+            told: (minutes: number[]) =>
+                `Your resources are told ${list(minutes.map((each) => formatNumber('en', each)))}\u00a0min before, to warn players.`,
+            untold: 'No warning is set: your resources are not told before it.',
+            all: 'All restarts',
+        },
         readOnly: 'Your account can see these settings, not change them.',
         modes: {
             fixedTimes: 'Fixed times',
@@ -4472,6 +4510,7 @@ export const en = {
             `${list(resources)} ${resources.length === 1 ? 'has' : 'have'} not released the stop: what ${resources.length === 1 ? 'it is' : 'they are'} still saving may be lost.`,
         quitNowAudit: 'The audit log keeps who did, and the resources left behind.',
         confirmRestart: 'Restart',
+        restartLater: 'In a few minutes…',
         confirmStop: 'Stop server',
         keepStoppedTitle: 'Keep FXServer stopped?',
         keepStopped:
@@ -6963,6 +7002,8 @@ export const en = {
             reason: 'Reason',
             at: 'At',
             occurrence: 'Scheduled for',
+            replaces: 'In place of',
+            restored: 'Brought back',
             previousAt: 'Before',
             startedAt: 'Started',
             source: 'From',
@@ -9082,6 +9123,12 @@ export const en = {
                 : 'It cannot move any later: no more than 12 hours past its time, and before the next one.';
         },
         no_one_off: 'No single restart is planned.',
+        one_off_too_late: (params) => {
+            const minutes = numberParam(params, 'maxMinutes');
+            return minutes > 0
+                ? `A restart in place of the next one has to come before the one after: at most ${formatDuration('en', minutes * 60)} from now.`
+                : 'A restart in place of the next one has to come before the one after, which is too close.';
+        },
         job_running: 'An install or an import is running already. Wait for it to end, or cancel it.',
         no_job: 'No install or import is running.',
         job_committing: 'The build is being installed: it can no longer be cancelled.',

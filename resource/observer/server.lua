@@ -1538,7 +1538,10 @@ local TXADMIN = {
     restartScheduled = function(payload)
         local secondsRemaining = wholeMinutes(payload.secondsRemaining)
         return {
-            { 'txAdmin:events:scheduledRestart', { secondsRemaining = secondsRemaining, translatedMessage = '' } },
+            {
+                'txAdmin:events:scheduledRestart',
+                { secondsRemaining = secondsRemaining, translatedMessage = payload.message or '' },
+            },
         }
     end,
     restartSkipped = function(payload)
@@ -1558,7 +1561,10 @@ local TXADMIN = {
     end,
     shuttingDown = function(payload)
         return {
-            { 'txAdmin:events:serverShuttingDown', { delay = payload.delayMs, author = payload.by, message = '' } },
+            {
+                'txAdmin:events:serverShuttingDown',
+                { delay = payload.delayMs, author = payload.by, message = payload.message or '' },
+            },
         }
     end,
     announcement = function(payload)

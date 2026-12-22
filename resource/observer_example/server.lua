@@ -35,7 +35,8 @@ local function showState(state)
     end
     local restart = state.nextRestart
     if restart then
-        log('  nextRestart ' .. fields(restart, { 'at', 'secondsRemaining', 'reason', 'by', 'delayedFrom' }))
+        log('  nextRestart ' .. fields(restart, { 'at', 'secondsRemaining', 'reason', 'by', 'delayedFrom',
+            'message' }))
     else
         log('  nextRestart none')
     end
@@ -95,8 +96,9 @@ end
 -- AddEventHandler only: never RegisterNetEvent these names, or clients could raise them.
 
 AddEventHandler('observer:restartScheduled', function(payload)
-    log('restartScheduled ' .. fields(payload, { 'at', 'secondsRemaining', 'reason' }))
-    -- Your notifications go here: the server restarts in payload.secondsRemaining seconds.
+    log('restartScheduled ' .. fields(payload, { 'at', 'secondsRemaining', 'reason', 'message' }))
+    -- Your notifications go here: the server restarts in payload.secondsRemaining seconds, for the
+    -- reason in payload.message when the staff gave one.
 end)
 
 AddEventHandler('observer:restartSkipped', function(payload)
@@ -105,12 +107,12 @@ AddEventHandler('observer:restartSkipped', function(payload)
 end)
 
 AddEventHandler('observer:restartRescheduled', function(payload)
-    log('restartRescheduled ' .. fields(payload, { 'at', 'previousAt', 'by', 'reason' }))
+    log('restartRescheduled ' .. fields(payload, { 'at', 'previousAt', 'by', 'reason', 'message' }))
     -- Your cancellation notice goes here: the restart moved from payload.previousAt to payload.at.
 end)
 
 AddEventHandler('observer:shuttingDown', function(payload)
-    log('shuttingDown ' .. fields(payload, { 'delayMs', 'maxDelayMs', 'reason', 'by' }))
+    log('shuttingDown ' .. fields(payload, { 'delayMs', 'maxDelayMs', 'reason', 'by', 'message' }))
     -- Your saves go here: FXServer quits once this resource has released the stop, and after
     -- payload.maxDelayMs milliseconds whatever it still saves. Release even when a save failed.
     local saved, failure = pcall(save)

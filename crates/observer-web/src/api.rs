@@ -118,7 +118,8 @@ pub(crate) fn routes() -> Vec<Route> {
     // dashboard shows them while it runs.
     let read_disk_resources = Permission(P::DASHBOARD_VIEW);
     // The schedule's settings take the password again; skipping, restoring or delaying its next
-    // restart are operations, and so is a single restart, which is the server control's.
+    // restart are operations, and so is a single restart, which is the server control's. One in
+    // place of the schedule's next restart also takes SCHEDULE_MANAGE, which the handler checks.
     let plan = Permission(P::SCHEDULE_MANAGE);
     let edit_schedule = Reauthenticated(P::SCHEDULE_MANAGE);
     let dashboard = Permission(P::DASHBOARD_VIEW);

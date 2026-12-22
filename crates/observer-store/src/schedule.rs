@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use observer_domain::schedule::{
-    PlannedDelay, PlannedRestart, ScheduleMode, SchedulePlan, ScheduleSettings, StoredSchedule,
+    PlannedDelay, PlannedOneOff, PlannedSkip, ScheduleMode, SchedulePlan, ScheduleSettings, StoredSchedule,
 };
 use rusqlite::types::{FromSqlError, Type};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -62,7 +62,7 @@ pub fn plan(conn: &Connection, server_id: &str) -> Result<SchedulePlan, StoreErr
     Ok(conn
         .query_row(
             "SELECT skip_at, skip_by, delay_occurrence, delay_to, delay_by, one_off_at, one_off_by,
-                 settled_at
+                 settled_at, one_off_replaces, one_off_message, one_off_keeps_next
              FROM schedule_plan WHERE server_id = ?1",
             [server_id],
             read_plan,
@@ -82,13 +82,16 @@ pub fn save_plan(
     let one_off = plan.one_off.as_ref();
     conn.execute(
         "INSERT INTO schedule_plan (server_id, skip_at, skip_by, delay_occurrence, delay_to, delay_by,
-             one_off_at, one_off_by, settled_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             one_off_at, one_off_by, settled_at, updated_at, one_off_replaces, one_off_message,
+             one_off_keeps_next)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT (server_id) DO UPDATE SET skip_at = excluded.skip_at, skip_by = excluded.skip_by,
              delay_occurrence = excluded.delay_occurrence, delay_to = excluded.delay_to,
              delay_by = excluded.delay_by, one_off_at = excluded.one_off_at,
              one_off_by = excluded.one_off_by, settled_at = excluded.settled_at,
-             updated_at = excluded.updated_at",
+             updated_at = excluded.updated_at, one_off_replaces = excluded.one_off_replaces,
+             one_off_message = excluded.one_off_message,
+             one_off_keeps_next = excluded.one_off_keeps_next",
         params![
             server_id,
             skip.map(|skip| Utc(skip.at)),
@@ -100,6 +103,9 @@ pub fn save_plan(
             one_off.map(|one_off| &one_off.by),
             plan.settled.map(Utc),
             Utc(now),
+            one_off.and_then(|one_off| one_off.replaces).map(Utc),
+            one_off.and_then(|one_off| one_off.message.as_ref()),
+            one_off.is_some_and(|one_off| one_off.keeps_next),
         ],
     )?;
     Ok(())
@@ -142,15 +148,28 @@ fn read_plan(row: &Row<'_>) -> rusqlite::Result<SchedulePlan> {
     let at = |index: usize| -> rusqlite::Result<Option<Timestamp>> {
         Ok(row.get::<_, Option<Utc>>(index)?.map(|at| at.0))
     };
-    let planned = |at: Option<Timestamp>, by: Option<String>| Some(PlannedRestart { at: at?, by: by? });
+    let skip = match (at(0)?, row.get(1)?) {
+        (Some(at), Some(by)) => Some(PlannedSkip { at, by }),
+        _ => None,
+    };
     let delay = match (at(2)?, at(3)?, row.get(4)?) {
         (Some(occurrence), Some(to), Some(by)) => Some(PlannedDelay { occurrence, to, by }),
         _ => None,
     };
+    let one_off = match (at(5)?, row.get(6)?) {
+        (Some(planned), Some(by)) => Some(PlannedOneOff {
+            at: planned,
+            by,
+            replaces: at(8)?,
+            keeps_next: row.get(10)?,
+            message: row.get(9)?,
+        }),
+        _ => None,
+    };
     Ok(SchedulePlan {
-        skip: planned(at(0)?, row.get(1)?),
+        skip,
         delay,
-        one_off: planned(at(5)?, row.get(6)?),
+        one_off,
         settled: at(7)?,
     })
 }
@@ -206,7 +225,7 @@ mod tests {
         assert_eq!(plan(&conn, "default").unwrap(), SchedulePlan::default());
 
         let full = SchedulePlan {
-            skip: Some(PlannedRestart {
+            skip: Some(PlannedSkip {
                 at: at("2026-10-29T03:00:00Z"),
                 by: "ada".to_owned(),
             }),
@@ -215,9 +234,12 @@ mod tests {
                 to: at("2026-10-29T09:30:00.250Z"),
                 by: "grace".to_owned(),
             }),
-            one_off: Some(PlannedRestart {
+            one_off: Some(PlannedOneOff {
                 at: at("2026-10-28T10:17:00Z"),
                 by: "ada".to_owned(),
+                replaces: Some(at("2026-10-29T03:00:00Z")),
+                keeps_next: true,
+                message: Some("Mise à jour du garage".to_owned()),
             }),
             settled: Some(at("2026-10-28T03:00:00Z")),
         };
@@ -246,6 +268,9 @@ mod tests {
         };
         assert!(plan_row("skip_at", "'2026-10-29T03:00:00.000Z'").is_err());
         assert!(plan_row("one_off_by", "'ada'").is_err());
+        assert!(plan_row("one_off_replaces", "'2026-10-29T03:00:00.000Z'").is_err());
+        assert!(plan_row("one_off_message", "'Garage update'").is_err());
+        assert!(plan_row("one_off_keeps_next", "1").is_err());
         assert!(
             plan_row(
                 "delay_occurrence, delay_to, delay_by",

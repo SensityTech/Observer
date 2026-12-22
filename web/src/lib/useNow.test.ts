@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { secondsSince } from './useNow';
+import { secondsSince, secondsUntil } from './useNow';
 
 describe('secondsSince', () => {
     const start = '2026-10-28T14:00:00Z';
@@ -15,5 +15,19 @@ describe('secondsSince', () => {
 
     it('should never read a start in the future', () => {
         expect(secondsSince(start, at(-5))).toBe(0);
+    });
+});
+
+describe('secondsUntil', () => {
+    const restart = '2026-10-28T14:05:00Z';
+    const at = (seconds: number) => Date.parse(restart) - seconds * 1000;
+
+    it('should leave out a part of a second, which would read as a minute more', () => {
+        expect(secondsUntil(restart, at(300.4))).toBe(300);
+        expect(secondsUntil(restart, at(0.4))).toBe(0);
+    });
+
+    it('should have nothing left once the time passed', () => {
+        expect(secondsUntil(restart, at(-5))).toBe(0);
     });
 });

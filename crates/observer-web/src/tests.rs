@@ -214,6 +214,7 @@ impl Server {
             ScheduleSetup {
                 db: db.clone(),
                 clock: clock.clone(),
+                accounts: accounts.clone(),
                 supervision: supervision.clone(),
                 samples: None,
             },

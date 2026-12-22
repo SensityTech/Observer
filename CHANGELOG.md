@@ -5,22 +5,24 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **Restart in a few minutes, from every page.** The next restart, in the status bar, now opens a panel: one press restarts FXServer in 5, 10, 15, 30 or 60 minutes instead of at the schedule's next restart, which is skipped and comes back if you cancel. The same panel moves the schedule's next restart by 5 minutes or more, skips it, and says which of two restarts comes first. On a phone it is **Plan a restart…**, in the actions, and the question asked before a restart now offers **In a few minutes…** as well. The Restarts page and its dialog know of it too. Your resources hear of the restart as of any other, at once when it comes inside the warnings, so the players are warned as before. It can carry a reason, typed in the panel, which your resources get with each warning and at the stop, to show the players why; it can be given or changed after the restart is planned, without moving it. Taking the place of the schedule's restart, or keeping both however close they are, takes the permission to manage the schedule. Without it, the next one stays as it is, and the schedule still skips one that would come too soon after the start, as it did until now; the panel now says so.
 - **The player views go through a LiveKit server of your own, which they now need.** The owner sets it up under Settings › LiveKit: its address, an API key and its secret, which Observer checks with the server as it saves them. A watched player's game publishes its view to a room of that server, and the panels that watch play it from there, over WebRTC. Observer keeps the secret and hands the games and the panels a token for one view only. Until a server is set up, Watch is not offered. The views needed a fix anyway: the game sent its view to FXServer's HTTP port, which the game's browser refused from the views' HTTPS page on any server joined by a public address, so the views tried until now were of a player on 127.0.0.1. Sending it over the game's own connection to FXServer instead got a real player dropped 35 seconds into a view, as FXServer drops a client that sends more than 150 pieces of latent events a second. Through LiveKit, a real player was watched for four minutes, 960 × 540 at 20 frames a second and 0.9 megabit a second.
 - **The clothing output formats render as Jinja2 does.** Their templates now run on minijinja 3. The two formats every project starts with render as before, byte for byte on a real resource of five packs. A template written by hand may render differently: a list or a map printed as it is quotes its strings with `'`, as Python does; `tojson` writes a space after each `:` and `,`; `round` takes a half to the even number (`2.5|round` is `2.0`); `//` rounds down (`7 // -2` is `-4`); `"don't"|title` is `Don't`; `max` and `min` compare strings whatever their case; and a division by zero fails with its line instead of giving `inf`.
 
 ### Fixes
 
 - An open menu closed as soon as anything on the page scrolled, such as the console following its output. It now closes only when its own button moves away.
+- The time left before a restart read a minute too long just after it was planned: a restart in five minutes showed as six minutes ahead.
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
 - The clips of a death recording never reached a server that players join by a public address, for the same reason as the views. FiveM now serves the views' page as it serves the pages of older resources, from which the game's browser posts to FXServer's HTTP port, and the clips go there in parts of a megabyte.
 
 ### Upgrading from 1.1.1
 
-The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one. A migration adds the LiveKit settings to `observer.sqlite3`. The integration contract is unchanged.
+The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one. Two migrations of `observer.sqlite3` add the LiveKit settings (`0045`) and the restart a single one replaces with the reason given to it (`0046`). The integration contract stays at version 11: the events of a single restart and the server's state gained its reason, in `message`, which a resource written before ignores.
 
 ### Not verified on a real server
 
-The clips of a death recording over FXServer's HTTP port: no real player has died yet with the views' page served this way. A LiveKit server outside the players' network, behind `wss://`.
+The clips of a death recording over FXServer's HTTP port: no real player has died yet with the views' page served this way. A LiveKit server outside the players' network, behind `wss://`. The reason of a restart in txAdmin's events, `translatedMessage` and `message`, for the resources written for them.
 
 ## 1.1.1
 

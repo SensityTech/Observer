@@ -609,6 +609,7 @@ enum Request {
     },
     RestartScheduled {
         by: String,
+        message: Option<String>,
         reply: Reply<()>,
     },
     QuitNow {
@@ -649,8 +650,9 @@ enum Request {
     Shutdown {
         shortened: bool,
         /// What resources hear: `shutdown`, or `scheduled` when the stop takes the place of a
-        /// scheduled restart.
+        /// scheduled restart, whose `message` it then carries.
         reason: StopReason,
+        message: Option<String>,
     },
     Configure(Box<ServerLaunch>),
     SkipHangSnapshots,
@@ -943,10 +945,11 @@ impl Supervisor {
 
     /// The schedule's restart: like [`Supervisor::restart`], with `scheduled` as the reason
     /// resources hear, but only of a server that runs. A stopped server, or one waiting to restart
-    /// after a failure, is never started by it.
-    pub async fn restart_scheduled(&self, by: &str) -> Result<(), ControlError> {
+    /// after a failure, is never started by it. `message` is why, for the players.
+    pub async fn restart_scheduled(&self, by: &str, message: Option<&str>) -> Result<(), ControlError> {
         self.ask(|reply| Request::RestartScheduled {
             by: by.to_owned(),
+            message: message.map(ToOwned::to_owned),
             reply,
         })
         .await
@@ -1006,18 +1009,21 @@ impl Supervisor {
             .send(Request::Shutdown {
                 shortened,
                 reason: StopReason::Shutdown,
+                message: None,
             })
             .await;
     }
 
     /// Stops the server, then the supervisor, in the place of a scheduled restart: resources hear
-    /// `scheduled`, as they would for the restart, and FXServer comes back with the next Observer.
-    pub async fn shutdown_scheduled(&self) {
+    /// `scheduled` and why, as they would for the restart, and FXServer comes back with the next
+    /// Observer.
+    pub async fn shutdown_scheduled(&self, message: Option<&str>) {
         let _ = self
             .requests
             .send(Request::Shutdown {
                 shortened: false,
                 reason: StopReason::Scheduled,
+                message: message.map(ToOwned::to_owned),
             })
             .await;
     }
@@ -1433,7 +1439,7 @@ impl Actor {
                 Wake::Request(Some(request)) => self.request(request).await,
                 Wake::Request(None) => {
                     self.orphaned = true;
-                    self.shutdown(false, StopReason::Shutdown);
+                    self.shutdown(false, StopReason::Shutdown, None);
                 }
                 Wake::Exit(exit) => self.exited(exit).await,
                 Wake::Trace(trace) => self.trace(trace),
@@ -1480,8 +1486,8 @@ impl Actor {
             Request::ExtendStart { by, reply } => {
                 let _ = reply.send(self.extend_start(&by));
             }
-            Request::RestartScheduled { by, reply } => {
-                let _ = reply.send(self.restart_scheduled(by));
+            Request::RestartScheduled { by, message, reply } => {
+                let _ = reply.send(self.restart_scheduled(by, message));
             }
             Request::QuitNow { by, reply } => {
                 let _ = reply.send(self.quit_now(by));
@@ -1528,7 +1534,11 @@ impl Actor {
                 };
                 let _ = reply.send(access);
             }
-            Request::Shutdown { shortened, reason } => self.shutdown(shortened, reason),
+            Request::Shutdown {
+                shortened,
+                reason,
+                message,
+            } => self.shutdown(shortened, reason, message),
             Request::Configure(launch) => self.configure(*launch),
             Request::SkipHangSnapshots => self.settings.hang_snapshot = None,
         }
@@ -1670,6 +1680,7 @@ impl Actor {
                             max_delay_ms: millis(run.limit_left(now).max(left)),
                             reason: StopReason::Stop,
                             by: by.clone(),
+                            message: None,
                         }));
                         self.phase = Phase::Notice {
                             quit_at,
@@ -1681,7 +1692,13 @@ impl Actor {
                 Ok(())
             }
             Phase::Running => {
-                self.begin_stop(StopReason::Stop, Cause::Requested { by }, After::Stop, false);
+                self.begin_stop(
+                    StopReason::Stop,
+                    Cause::Requested { by },
+                    After::Stop,
+                    false,
+                    None,
+                );
                 Ok(())
             }
         }
@@ -1710,13 +1727,14 @@ impl Actor {
                     cause.clone(),
                     After::Restart { cause },
                     false,
+                    None,
                 );
                 Ok(())
             }
         }
     }
 
-    fn restart_scheduled(&mut self, by: String) -> Result<(), ControlError> {
+    fn restart_scheduled(&mut self, by: String, message: Option<String>) -> Result<(), ControlError> {
         if self.shutdown.is_some() {
             return Err(ControlError::ShuttingDown);
         }
@@ -1728,6 +1746,7 @@ impl Actor {
                     cause.clone(),
                     After::Restart { cause },
                     false,
+                    message,
                 );
                 Ok(())
             }
@@ -1825,7 +1844,7 @@ impl Actor {
         Ok(written)
     }
 
-    fn shutdown(&mut self, shortened: bool, reason: StopReason) {
+    fn shutdown(&mut self, shortened: bool, reason: StopReason, message: Option<String>) {
         let shortened = shortened || self.shutdown == Some(true);
         self.shutdown = Some(shortened);
         let now = Instant::now();
@@ -1849,7 +1868,7 @@ impl Actor {
                     self.set_state(State::Stopping, Cause::Shutdown);
                 }
             }
-            Phase::Running => self.begin_stop(reason, Cause::Shutdown, After::Exit, shortened),
+            Phase::Running => self.begin_stop(reason, Cause::Shutdown, After::Exit, shortened, message),
             Phase::Notice { quit_at, reason } => {
                 let Some(run) = &mut self.run else {
                     return;
@@ -1870,6 +1889,7 @@ impl Actor {
                         max_delay_ms: millis(limit),
                         reason: StopReason::Shutdown,
                         by: "observer".to_owned(),
+                        message: None,
                     }));
                     self.phase = Phase::Notice {
                         quit_at,
@@ -1901,8 +1921,16 @@ impl Actor {
     }
 
     /// The stop sequence: the bridge event, the notice delay when the bridge is there to pass it
-    /// on and time allows, the wait for the resources that hold the stop, then `quit`.
-    fn begin_stop(&mut self, reason: StopReason, cause: Cause, after: After, shortened: bool) {
+    /// on and time allows, the wait for the resources that hold the stop, then `quit`. `message` is
+    /// why, for the players.
+    fn begin_stop(
+        &mut self,
+        reason: StopReason,
+        cause: Cause,
+        after: After,
+        shortened: bool,
+        message: Option<String>,
+    ) {
         let limit = self.stop_hold();
         let Some(run) = &mut self.run else {
             return;
@@ -1930,6 +1958,7 @@ impl Actor {
                 max_delay_ms: millis(limit),
                 reason,
                 by,
+                message,
             }));
         }
         if bridge_ready && !notice.is_zero() {

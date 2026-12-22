@@ -22,6 +22,9 @@ pub const MAX_SKIP_AFTER_START: u32 = 720;
 pub const MIN_MEMORY_LIMIT_MB: u32 = 512;
 /// One terabyte.
 pub const MAX_MEMORY_LIMIT_MB: u32 = 1_048_576;
+/// The longest reason a single restart gives the players: the state the bridge holds carries it, and
+/// fits one console line.
+pub const MAX_RESTART_MESSAGE_CHARS: usize = 200;
 const MAX_ZONE_CHARS: usize = 64;
 /// txAdmin's warnings, which resources written for it expect.
 pub const DEFAULT_WARNINGS: [u32; 8] = [30, 15, 10, 5, 4, 3, 2, 1];
@@ -290,17 +293,17 @@ impl RestartSource {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SchedulePlan {
     /// One occurrence of the schedule that will not happen.
-    pub skip: Option<PlannedRestart>,
+    pub skip: Option<PlannedSkip>,
     pub delay: Option<PlannedDelay>,
-    pub one_off: Option<PlannedRestart>,
+    pub one_off: Option<PlannedOneOff>,
     /// The latest occurrence fired or given up on: nothing at or before it fires again, so a
     /// clock set back replays nothing.
     pub settled: Option<Timestamp>,
 }
 
-/// A restart, or a skipped occurrence, and who asked for it.
+/// A skipped occurrence of the schedule, and who asked for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlannedRestart {
+pub struct PlannedSkip {
     pub at: Timestamp,
     pub by: String,
 }
@@ -311,6 +314,19 @@ pub struct PlannedDelay {
     pub occurrence: Timestamp,
     pub to: Timestamp,
     pub by: String,
+}
+
+/// A single restart someone planned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedOneOff {
+    pub at: Timestamp,
+    pub by: String,
+    /// The occurrence it was planned in place of, which is the plan's `skip` until its time.
+    pub replaces: Option<Timestamp>,
+    /// Someone who may change the schedule wants its next restart too, however soon after.
+    pub keeps_next: bool,
+    /// Why, for the players.
+    pub message: Option<String>,
 }
 
 /// The `server.schedule` topic, and the answer to every change of the schedule.
@@ -385,6 +401,12 @@ pub struct OneOffRestart {
     pub by: String,
     /// Set when Observer planned it because FXServer's memory passed the limit.
     pub memory: Option<MemoryRestart>,
+    /// The occurrence of the schedule that does not happen for it, by its own time: skipped in its
+    /// place, or coming too soon after the start it will make.
+    #[ts(as = "Option<String>")]
+    pub replaces: Option<Timestamp>,
+    /// Why, for the players: the server's resources get it with each warning.
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -406,7 +428,8 @@ pub struct DelayRequest {
     pub minutes: u32,
 }
 
-/// `PUT /api/servers/default/schedule/once`: either field, not both.
+/// `PUT /api/servers/default/schedule/once`: either `in_minutes` or `at`, not both. Neither keeps the
+/// time of the one planned, to change the rest.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, optional_fields)]
@@ -417,6 +440,15 @@ pub struct OneOffRequest {
     /// `HH:MM`: the first such time in the schedule's zone at least a minute ahead.
     #[serde(default)]
     pub at: Option<String>,
+    /// Whether the schedule's next restart is skipped for this one, or happens however soon after.
+    /// An answer takes the permission to change the schedule; without one, it stays as the restart
+    /// planned before had it, and the schedule may skip one that comes too soon after a start.
+    #[serde(default)]
+    pub replace_next: Option<bool>,
+    /// Why, for the players, on one line of up to 200 characters. Without one, this restart keeps
+    /// what the one planned before said; an empty one says nothing.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[cfg(test)]
