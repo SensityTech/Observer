@@ -7,6 +7,7 @@ import type { Me } from '../api/generated/Me';
 import { countPermissions, parsePermissions } from '../auth/permissions';
 import { Menu } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
+import { leavePage } from '../lib/leaving';
 import { useTheme } from '../theme/theme';
 
 /** The signed-in user at the foot of the rail, with their account, the theme and the way out. */
@@ -48,7 +49,12 @@ export function UserMenu({ me, onNavigate }: { me: Me; onNavigate: () => void })
                     icon: LogOut,
                     onSelect: () => {
                         onNavigate();
-                        void signOut(queryClient).finally(() => navigate({ to: '/login' }));
+                        leavePage(
+                            () =>
+                                void signOut(queryClient).finally(() =>
+                                    navigate({ to: '/login', ignoreBlocker: true }),
+                                ),
+                        );
                     },
                 },
             ]}

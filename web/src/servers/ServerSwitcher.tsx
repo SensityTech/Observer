@@ -6,6 +6,7 @@ import { nodeLinkQuery, nodesQuery } from '../api/nodes';
 import { serversQuery } from '../api/servers';
 import { SelectField } from '../components/SelectField';
 import { useI18n } from '../i18n/I18nProvider';
+import { leavePage } from '../lib/leaving';
 import { DEFAULT_SERVER, setCurrentPlace, useCurrentPlace, type Place } from './current';
 import { resolvePlace, useNodes } from './places';
 
@@ -96,10 +97,12 @@ export function ServerSwitcher() {
                     ]}
                     onChange={(id) => {
                         const node = paired.find((each) => each.id === id);
-                        show(
-                            node === undefined
-                                ? { node: null, server: firstHere }
-                                : { node: node.id, server: node.servers[0]?.id ?? DEFAULT_SERVER },
+                        leavePage(() =>
+                            show(
+                                node === undefined
+                                    ? { node: null, server: firstHere }
+                                    : { node: node.id, server: node.servers[0]?.id ?? DEFAULT_SERVER },
+                            ),
                         );
                     }}
                 />
@@ -112,7 +115,7 @@ export function ServerSwitcher() {
                         value: server.id,
                         label: server.state === null ? t.shell.serverIdle(server.name) : server.name,
                     }))}
-                    onChange={(id) => show({ node: place.node, server: id })}
+                    onChange={(id) => leavePage(() => show({ node: place.node, server: id }))}
                 />
             )}
         </div>

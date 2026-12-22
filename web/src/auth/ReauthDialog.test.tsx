@@ -8,6 +8,7 @@ import type { Me } from '../api/generated/Me';
 import { saveSessionKey } from '../api/session';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { askBeforeLeaving } from '../lib/leaving';
 import { ReauthDialog } from './ReauthDialog';
 
 const ADA: Me = {
@@ -79,6 +80,22 @@ describe('Confirming who one is through Discord', () => {
         await waitFor(() => expect(assign).toHaveBeenCalledWith('https://discord.com/oauth2/authorize?x'));
         expect(sent).toEqual([{ returnTo: '/settings/users?tab=1' }]);
         expect(screen.queryByLabelText(en.reauth.password)).toBeNull();
+        expect(screen.queryByText(en.reauth.discordUnsaved)).toBeNull();
+    });
+
+    it('should say what goes with the page when something on it is not saved', async () => {
+        saveSessionKey('key');
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => Response.json({ code: 'reauth_required', params: {} }, { status: 403 })),
+        );
+        const saved = askBeforeLeaving(() => {});
+        mount();
+
+        void send('PUT', '/settings/discord').catch(() => {});
+
+        expect(await screen.findByText(en.reauth.discordUnsaved)).not.toBeNull();
+        saved();
     });
 
     it('should say why, once back from a confirmation Discord refused', async () => {

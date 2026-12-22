@@ -129,6 +129,36 @@ describe('Bans settings', () => {
         expect(screen.queryByRole('button', { name: bar.save })).toBeNull();
     });
 
+    it('should ask before another category while a change is not saved, even behind a search', async () => {
+        const fetch = serve();
+        const { router } = await openSettings('/settings/bans');
+        const leaving = en.common.unsaved;
+
+        press(words.removeTemplate(named('Insults in voice chat', '3 days')));
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ban' } });
+        void router.navigate({ to: '/settings/$category', params: { category: 'account' } });
+        const question = within(await screen.findByRole('alertdialog', { name: leaving.title }));
+        fireEvent.click(question.getByRole('button', { name: leaving.stay }));
+        await settle();
+        expect(router.state.location.pathname).toBe('/settings/bans');
+        // Nothing the search hides is saved unseen.
+        fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+        await settle();
+        expect(saved(fetch)).toEqual([]);
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+        expect(screen.getByText(bar.changes(1))).not.toBeNull();
+
+        fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+        await settle();
+        await settle();
+        expect(saved(fetch)[0]?.templates).toEqual([STORED.templates[0]]);
+        void router.navigate({ to: '/settings/$category', params: { category: 'account' } });
+        await settle();
+        await settle();
+        expect(router.state.location.pathname).toBe('/settings/account');
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
     it('should edit a template, remove another and count both as one change', async () => {
         const fetch = serve();
         await openSettings('/settings/bans');

@@ -202,6 +202,8 @@ export const reauth = section('reauth', {
     discordTitle: 'Confirmez que c’est vous',
     discordBody:
         'Cette action demande de confirmer qui vous êtes. Vous vous êtes connecté avec Discord\u00a0: confirmez avec Discord, puis réessayez. Vous revenez sur cette page, et ce n’est plus demandé pendant 10 minutes, ou plus si le propriétaire l’a choisi.',
+    discordUnsaved:
+        'Vous allez quitter la page, et ce que vous y avez changé n’est pas encore enregistré. Copiez d’abord ce que vous voulez garder.',
     discordSubmit: 'Continuer avec Discord',
     discordFailed: 'Discord n’a pas confirmé qui vous êtes',
 });

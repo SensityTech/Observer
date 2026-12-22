@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, History, Info, Save } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import { cfgQuery, cfgReviewQuery, cfgVersionsQuery, saveCfg } from '../api/cfg';
 import { ApiError } from '../api/client';
@@ -17,6 +17,7 @@ import { UNTOUCHED, applyGuided, toggled, touched, type Guided } from '../cfg/gu
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { SaveKeys, UnsavedGuard } from '../components/UnsavedGuard';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
@@ -171,15 +172,6 @@ function Editor({
     // The outline of the text itself, not of what the guided changes make of it.
     const outline = edit.outline ?? (fresh && !touched(edit.guided) ? review.outline : null);
 
-    useEffect(() => {
-        if (!dirty) {
-            return;
-        }
-        const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-        window.addEventListener('beforeunload', warn);
-        return () => window.removeEventListener('beforeunload', warn);
-    }, [dirty]);
-
     const accept = (next: CfgDocument, what: Done) => {
         client.setQueryData(cfgQuery.queryKey, next);
         void client.invalidateQueries({ queryKey: cfgVersionsQuery.queryKey });
@@ -233,6 +225,7 @@ function Editor({
 
     return (
         <>
+            <UnsavedGuard dirty={dirty} onSave={() => dirty && !save.isPending && save.mutate()} />
             <div className="page-head">
                 <h1 className="page-title font-mono [font-variant-ligatures:none]">{document.file}</h1>
                 <Segmented
@@ -390,9 +383,11 @@ function Editor({
                         icon={Save}
                         disabled={!dirty}
                         pending={save.isPending}
+                        aria-keyshortcuts="Control+S"
                         onClick={() => save.mutate()}
                     >
                         {words.bar.save}
+                        <SaveKeys />
                     </Button>
                 </div>
             </div>

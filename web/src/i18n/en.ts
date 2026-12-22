@@ -639,6 +639,12 @@ export const en = {
         todayInline: 'today',
         yesterdayInline: 'yesterday',
         labelled: (label: string, value: string) => `${label}: ${value}`,
+        unsaved: {
+            title: 'Leave without saving?',
+            body: 'What you changed on this page is not saved: leaving loses it.',
+            stay: 'Stay on the page',
+            leave: 'Leave without saving',
+        },
     },
     nav: {
         label: 'Sidebar',
@@ -4782,6 +4788,8 @@ export const en = {
         discordTitle: 'Confirm it’s you',
         discordBody:
             'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes, or longer if the owner chose so.',
+        discordUnsaved:
+            'This leaves the page, and what you changed on it is not saved yet. Copy what you want to keep first.',
         discordSubmit: 'Continue with Discord',
         discordFailed: 'Discord did not confirm who you are',
     },

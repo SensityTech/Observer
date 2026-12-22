@@ -8,7 +8,10 @@ import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { ReauthenticationCard } from './ReauthenticationCard';
 
+vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
+
 const words = en.users.reauthentication;
+const pressSave = () => fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
 
 describe('Choosing how long the password entered again lasts', () => {
     afterEach(() => {
@@ -54,6 +57,7 @@ describe('Choosing how long the password entered again lasts', () => {
         expect(sent).toEqual([]);
 
         fireEvent.click(save);
+        pressSave();
         await waitFor(() => expect(sent).toEqual([{ window: 'signIn' }]));
         await screen.findByText(words.saved);
         expect(client.getQueryData(reauthSettingsQuery.queryKey)).toEqual({ window: 'signIn' });

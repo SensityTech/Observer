@@ -1032,7 +1032,9 @@ same text.
 A save rewrites only what you changed: comments, blank lines, order, line ends and a byte order mark
 stay as they were. It asks for your password, applies at the next start of FXServer, and is refused
 when the file on disk is no longer the one you started from. **See the changes** shows the lines a
-save would change before you save.
+save would change before you save. Ctrl S (⌘ S on a Mac) saves too, here and on every page of the
+Settings, and leaving either with something not saved asks first, whether for another page or another
+server, to sign out or to close the tab.
 
 Secrets never reach the browser. The values of `sv_licenseKey`, `mysql_connection_string`,
 `rcon_password`, `sv_tebexSecret`, `steam_webApiKey`, a Discord webhook's token and anything else the

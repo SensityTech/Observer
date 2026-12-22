@@ -10,7 +10,10 @@ export const cfg = section('cfg', {
     views: { guided: 'Guidé', file: 'Fichier' },
     intro: 'Chaque champ est une ligne de votre fichier, et dit laquelle. Un enregistrement ne réécrit que ce que vous avez changé, garde vos commentaires et leur ordre, et conserve le fichier tel qu’il était. Ce qui n’est pas montré ici se modifie sous Fichier.',
     secrets: (secrets) =>
-        `${count(secrets, { one: 'secret du fichier n’est', other: 'secrets du fichier ne sont' })} jamais montrés\u00a0: chacun apparaît dans le texte sous la forme <<secret-1>>, et reste tel quel tant que vous ne le remplacez pas.`,
+        `${count(secrets, {
+            one: 'secret du fichier n’est jamais montré\u00a0: il',
+            other: 'secrets du fichier ne sont jamais montrés\u00a0: chacun',
+        })} apparaît dans le texte sous la forme <<secret-1>>, et reste tel quel tant que vous ne le remplacez pas.`,
     reading: 'Nouvelle lecture du texte…',
     done: {
         saved: 'Enregistré. FXServer lit son cfg au démarrage\u00a0: le changement s’applique à son prochain démarrage.',

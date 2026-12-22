@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Network } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ApiError } from '../api/client';
 import { featuresQuery, setSftpListen, sftpListenQuery } from '../api/features';
@@ -13,6 +13,7 @@ import { CopyValue } from '../components/CopyValue';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { UnsavedGuard } from '../components/UnsavedGuard';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -49,6 +50,8 @@ export const joinListen = (host: string, port: string) => {
     return address.includes(':') ? `[${address}]:${number}` : `${address}:${number}`;
 };
 
+const listenOf = ({ reach, host, port }: Fields) => joinListen(reach === 'other' ? host : HOSTS[reach], port);
+
 const fieldsOf = (listen: string | null): Fields => {
     if (listen === null) {
         return { reach: 'every', host: '', port: SUGGESTED_PORT };
@@ -74,6 +77,7 @@ export function SftpAddress() {
     const sftp = useQuery({ ...sftpListenQuery, enabled: reads });
     const features = useQuery({ ...featuresQuery, enabled: reads });
     const [draft, setDraft] = useState<Fields | null>(null);
+    const form = useRef<HTMLFormElement>(null);
     const save = useMutation({
         mutationFn: setSftpListen,
         onSuccess: (now) => {
@@ -88,9 +92,16 @@ export function SftpAddress() {
     }
 
     const current = sftp.data;
-    const fields = draft ?? fieldsOf(current?.listen ?? null);
-    const listen = joinListen(fields.reach === 'other' ? fields.host : HOSTS[fields.reach], fields.port);
+    const stored = fieldsOf(current?.listen ?? null);
+    const fields = draft ?? stored;
+    const listen = listenOf(fields);
     const same = current !== undefined && listen === current.listen;
+    const dirty = draft !== null && listen !== listenOf(stored);
+    const submit = () => {
+        if (listen !== null && !save.isPending) {
+            save.mutate(listen);
+        }
+    };
     const feature = features.data?.features.find((view) => view.feature === 'sftp');
     const kept = feature?.held === 'host' ? 'locked' : feature?.enabled === false ? 'off' : 'closed';
 
@@ -102,14 +113,14 @@ export function SftpAddress() {
                 {current !== undefined && <Port sftp={current} kept={kept} />}
                 {current?.pinned === false && me.isOwner && (
                     <form
+                        ref={form}
                         className="flex flex-col gap-4"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            if (listen !== null) {
-                                save.mutate(listen);
-                            }
+                            submit();
                         }}
                     >
+                        <UnsavedGuard dirty={dirty} onSave={() => dirty && submit()} of={form} />
                         <div className="flex flex-col gap-1.5">
                             <Segmented
                                 label={words.reach}

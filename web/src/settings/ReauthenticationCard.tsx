@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Timer } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { ReauthWindow } from '../api/generated/ReauthWindow';
 import { changeReauthSettings, reauthSettingsQuery } from '../api/reauthentication';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { SelectField } from '../components/SelectField';
+import { UnsavedGuard } from '../components/UnsavedGuard';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import '../i18n/en/users';
@@ -22,8 +23,10 @@ export function ReauthenticationCard({ id }: { id: string }) {
     const [draft, setDraft] = useState<ReauthWindow | null>(null);
     const [outcome, setOutcome] = useState<{ tone: 'success' | 'danger'; message: string } | null>(null);
     const [pending, setPending] = useState(false);
+    const card = useRef<HTMLElement>(null);
     const stored = settings.data?.window;
     const chosen = draft ?? stored ?? 'tenMinutes';
+    const dirty = stored !== undefined && chosen !== stored;
     const removes = chosen === 'tenMinutes' ? null : words.removes[chosen];
 
     const save = async () => {
@@ -42,7 +45,8 @@ export function ReauthenticationCard({ id }: { id: string }) {
     };
 
     return (
-        <section id={id} className="card" aria-labelledby="users-reauthentication">
+        <section ref={card} id={id} className="card" aria-labelledby="users-reauthentication">
+            <UnsavedGuard dirty={dirty} onSave={() => dirty && !pending && void save()} of={card} />
             <div className="card-head">
                 <span className="grid size-6 place-items-center rounded-[6px] border border-line bg-surface-2 text-ink-2">
                     <Timer size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -76,12 +80,7 @@ export function ReauthenticationCard({ id }: { id: string }) {
                         }}
                         className="w-full max-w-xs max-md:max-w-none"
                     />
-                    <Button
-                        tone="ink"
-                        pending={pending}
-                        disabled={stored === undefined || chosen === stored}
-                        onClick={() => void save()}
-                    >
+                    <Button tone="ink" pending={pending} disabled={!dirty} onClick={() => void save()}>
                         {words.save}
                     </Button>
                 </div>

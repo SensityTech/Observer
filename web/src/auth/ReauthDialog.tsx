@@ -11,6 +11,7 @@ import { Dialog } from '../components/Dialog';
 import { PasswordField } from '../components/Field';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { holdsUnsaved } from '../lib/leaving';
 import { CodeField } from '../twoFactor/SetupDialog';
 
 /**
@@ -73,12 +74,15 @@ function DiscordForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
     const { t } = useI18n();
     const [error, setError] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
+    const unsaved = holdsUnsaved();
 
     const submit = async () => {
         setPending(true);
         try {
             const { url } = await startDiscordReauth(window.location.pathname + window.location.search);
             window.location.assign(url);
+            // The browser asks before it leaves something unsaved, and may be told to stay.
+            setPending(!unsaved);
         } catch (failure) {
             setError(errorMessage(t, failure));
             setPending(false);
@@ -104,6 +108,7 @@ function DiscordForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
         >
             {error !== null && <Notice tone="danger">{error}</Notice>}
             <p>{t.reauth.discordBody}</p>
+            {unsaved && <Notice tone="warning">{t.reauth.discordUnsaved}</Notice>}
         </Dialog>
     );
 }

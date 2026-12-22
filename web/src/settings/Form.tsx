@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { Button } from '../components/Button';
+import { SaveKeys, UnsavedGuard } from '../components/UnsavedGuard';
 import { useI18n } from '../i18n/I18nProvider';
 import { APPLIES, type Applies, type SettingId } from './catalog';
 
@@ -63,19 +64,25 @@ export function SettingsForm({ children }: { children: ReactNode }) {
         [],
     );
     const waiting = [...entries.values()].filter((entry) => entry.changed.length > 0 || entry.unsaved);
+    const form = useRef<HTMLFormElement>(null);
+    const save = () => {
+        for (const entry of waiting) {
+            if (!entry.pending) {
+                entry.actions.current.save();
+            }
+        }
+    };
 
     return (
         <SectionsContext value={sections}>
+            <UnsavedGuard dirty={waiting.some((entry) => entry.changed.length > 0)} onSave={save} of={form} />
             <form
+                ref={form}
                 className="flex flex-col gap-4"
                 noValidate
                 onSubmit={(event) => {
                     event.preventDefault();
-                    for (const entry of waiting) {
-                        if (!entry.pending) {
-                            entry.actions.current.save();
-                        }
-                    }
+                    save();
                 }}
             >
                 {children}
@@ -163,8 +170,10 @@ function SaveBar({ waiting, onDiscard }: { waiting: Entry[]; onDiscard: () => vo
                 tone="ink"
                 pending={waiting.some((entry) => entry.pending)}
                 className="max-md:flex-1"
+                aria-keyshortcuts="Control+S"
             >
                 {words.save}
+                <SaveKeys />
             </Button>
         </div>
     );

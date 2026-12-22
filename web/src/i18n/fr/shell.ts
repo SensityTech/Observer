@@ -27,6 +27,12 @@ export const common = section('common', {
     yesterday: 'Hier',
     todayInline: 'aujourd’hui',
     yesterdayInline: 'hier',
+    unsaved: {
+        title: 'Quitter sans enregistrer\u202f?',
+        body: 'Ce que vous avez changé sur cette page n’est pas enregistré\u00a0: la quitter le perd.',
+        stay: 'Rester sur la page',
+        leave: 'Quitter sans enregistrer',
+    },
 });
 
 export const nav = section('nav', {

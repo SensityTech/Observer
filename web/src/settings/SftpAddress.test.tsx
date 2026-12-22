@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FeatureView } from '../api/generated/FeatureView';
@@ -65,6 +65,8 @@ const serve = (
     return sent;
 };
 
+const pressSave = () => fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+
 describe('SFTP address', () => {
     afterEach(() => {
         cleanup();
@@ -98,6 +100,30 @@ describe('SFTP address', () => {
 
         expect(await findByText(words.listening('127.0.0.1:2022'))).not.toBeNull();
         expect(sent).toEqual([{ listen: '127.0.0.1:2022' }]);
+    });
+
+    it('should ask before leaving with a port typed and not opened, and open it on Ctrl S', async () => {
+        HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+            this.open = true;
+        };
+        HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+            this.open = false;
+        };
+        const sent = serve(LISTENING, (listen) => ({ ...LISTENING, listen }));
+        const { getByLabelText, findByRole, queryByRole, findByText, router } =
+            await openSettings('/settings/files');
+        const leaving = en.common.unsaved;
+
+        pressSave();
+        fireEvent.change(getByLabelText(words.port), { target: { value: '2022' } });
+        void router.navigate({ to: '/settings/$category', params: { category: 'account' } });
+        const question = within(await findByRole('alertdialog', { name: leaving.title }));
+        fireEvent.click(question.getByRole('button', { name: leaving.stay }));
+        await waitFor(() => expect(queryByRole('alertdialog')).toBeNull());
+        pressSave();
+
+        expect(await findByText(words.listening('0.0.0.0:2022'))).not.toBeNull();
+        expect(sent).toEqual([{ listen: '0.0.0.0:2022' }]);
     });
 
     it('should take one address of the host, refuse a port that is no port, and close the port', async () => {
