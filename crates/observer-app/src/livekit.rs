@@ -30,7 +30,9 @@ use crate::audit::Record;
 use crate::{Caller, Clock, Error};
 
 /// How long a token lets its holder join its room. LiveKit gives a connected participant fresh
-/// tokens of its own; a room closed or a viewer put out stays out.
+/// tokens of its own, each valid as long, and revokes none unless its `token_revocation` is on: a
+/// viewer put out could come back with theirs until it expires, while someone else keeps the view's
+/// room open.
 const TOKEN_FOR: Duration = Duration::from_mins(10);
 const MAX_URL_BYTES: usize = 512;
 const MAX_KEY_BYTES: usize = 128;

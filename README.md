@@ -2358,10 +2358,12 @@ Observer.
   watches it. The panel's Content Security Policy lets it reach that address, and no other host: a page
   of the panel left open while the address is set or changed must be loaded again before it can watch,
   and says so.
-- **One room for each view,** named `observer-` and 24 hexadecimal digits. The player's game joins it
-  as `player-<id>` and may only publish; each member of the staff joins as `staff-<n>`, hidden, and
-  may only watch. Observer closes the room when the view ends, and puts out a member of the staff who
-  stops watching or loses the permission.
+- **One room for each view,** named `observer-` and 24 hexadecimal digits. The player's game joins it as
+  `player-<id>` and may only publish; each member of the staff joins as `staff-<n>`, hidden, and may only
+  watch. Observer closes the room when the view ends, and puts out a member of the staff who stops
+  watching or loses the permission. Their token stays good for up to 10 minutes all the same, and could
+  let them back in while someone else still watches that player: `token_revocation`, off by default in
+  LiveKit's configuration, has it refused.
 - **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
   the view, which can cost them a few frames a second. Filming what a player sees is processing their
   personal data: say so in your server's rules.
