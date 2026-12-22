@@ -8,6 +8,7 @@ import {
     ChevronDown,
     Download,
     FileSpreadsheet,
+    Filter,
     Pause,
     Play,
     Search,
@@ -36,7 +37,7 @@ import { useLinkState } from '../live/context';
 import { alertSearch, useLogAlerts } from '../logs/alerts';
 import { ChannelList, ChannelSelect } from '../logs/ChannelList';
 import { useLogLines } from '../logs/live';
-import { LogRow, lineTime } from '../logs/LogRow';
+import { LogRow, lineTime, type PlayerMenuFor } from '../logs/LogRow';
 import { PlayerFilter } from '../logs/PlayerFilter';
 import { SavedSearches } from '../logs/SavedSearches';
 import {
@@ -51,6 +52,7 @@ import {
     type Period,
 } from '../logs/search';
 import { channelName, playerName } from '../logs/words';
+import { usePlayerActions } from '../players/actions';
 
 /** Lines held while paused or off screen, at most: past it the page reads the log again. */
 const MAX_LIVE = 1000;
@@ -189,6 +191,19 @@ export function LogsPage() {
     const pickPlayer = (license: string | undefined) => {
         setPicking(false);
         go({ ...search, player: license });
+    };
+    const playerActions = usePlayerActions();
+    const menuFor: PlayerMenuFor = (player) => {
+        const { license, profile } = player;
+        if (license === null) {
+            return [];
+        }
+        const named = { name: playerName(t, player), license, profile };
+        return [
+            { label: t.logs.playerPick, icon: Filter, onSelect: () => pickPlayer(license) },
+            ...playerActions.openProfile(named),
+            ...playerActions.actionsFor(named),
+        ];
     };
     const pickPeriod = (period: Period) => {
         if (period === 'custom') {
@@ -506,7 +521,7 @@ export function LogsPage() {
                                     showChannel={current === null}
                                     fresh={fresh.has(line.id)}
                                     time={time(line.at)}
-                                    onPlayer={(license) => pickPlayer(license)}
+                                    menuFor={menuFor}
                                 />
                             ))}
                         </ol>
@@ -533,6 +548,7 @@ export function LogsPage() {
                     )}
                 </section>
             </div>
+            {playerActions.dialog}
         </div>
     );
 }

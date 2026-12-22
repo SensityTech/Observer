@@ -419,7 +419,10 @@ describe('LogsPage', () => {
 
         const [again] = items();
         fireEvent.click(
-            within(again as HTMLElement).getByRole('menuitem', { name: words.openProfile, hidden: true }),
+            within(again as HTMLElement).getByRole('menuitem', {
+                name: en.moderation.openProfile,
+                hidden: true,
+            }),
         );
         await settle();
         expect(router.state.location.pathname).toBe('/players/41');

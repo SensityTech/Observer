@@ -97,8 +97,7 @@ export const logs = section('logs', {
     emptyBody:
         'Observer écrit ses propres canaux quand des joueurs arrivent et que le staff agit. Vos ressources écrivent les leurs par le bridge, depuis le contrat 8\u00a0:',
     openDocs: 'Ouvrir la documentation',
-    playerMenu: (name) => `${name}\u00a0: afficher ses lignes ou son profil`,
-    openProfile: 'Ouvrir son profil',
+    playerMenu: (name) => `${name}\u00a0: ses lignes, son profil et les actions`,
     serverId: (id) => `#${number(id)}`,
     resource: (name) => `de ${name}`,
     events: {

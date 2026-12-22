@@ -9,6 +9,7 @@ import { playersQuery, sessionsOf, shortLicence, totalOf } from '../api/players'
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
+import type { MenuItem } from '../components/Menu';
 import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
@@ -16,7 +17,8 @@ import { errorMessage } from '../i18n/errors';
 import { zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { OnlineState, ShownName, useVisit } from './words';
+import { PlayerMenu, usePlayerActions } from './actions';
+import { nameOf, OnlineState, ShownName, useVisit } from './words';
 
 const SORTS: PlayerSort[] = ['playTime', 'recent', 'sessions', 'firstSeen', 'lastSeen'];
 
@@ -40,7 +42,12 @@ export function PlayersCard({ found }: { found: ReturnType<typeof usePlayers> })
     const words = t.players.list;
     const sortId = useId();
     const { search, sort, setSort, list, refused } = found;
-    const players = list.data?.pages.flatMap((page) => page.players) ?? [];
+    const { menuFor, dialog } = usePlayerActions();
+    const players = (list.data?.pages.flatMap((page) => page.players) ?? []).map((player) => {
+        const name = nameOf(player.name, player.label) || t.players.noName;
+        return { player, name, actions: menuFor({ name, license: player.license, profile: player.id }) };
+    });
+    const canAct = players.some(({ actions }) => actions.length > 0);
     // Visits read in the schedule's zone, which the list names itself; there are none to show before it.
     const zone = list.data?.pages[0]?.zone ?? 'UTC';
 
@@ -118,18 +125,23 @@ export function PlayersCard({ found }: { found: ReturnType<typeof usePlayers> })
                                         <th scope="col" className={table.th}>
                                             {words.state}
                                         </th>
+                                        {canAct && (
+                                            <th scope="col" className={table.th}>
+                                                <span className="sr-only">{t.players.now.actions}</span>
+                                            </th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {players.map((player) => (
-                                        <PlayerRow key={player.id} player={player} zone={zone} />
+                                    {players.map((row) => (
+                                        <PlayerRow key={row.player.id} {...row} canAct={canAct} zone={zone} />
                                     ))}
                                 </tbody>
                             </table>
                         </div>
                         <ul className="flex flex-col md:hidden">
-                            {players.map((player) => (
-                                <PlayerItem key={player.id} player={player} zone={zone} />
+                            {players.map((row) => (
+                                <PlayerItem key={row.player.id} {...row} zone={zone} />
                             ))}
                         </ul>
                     </>
@@ -154,6 +166,7 @@ export function PlayersCard({ found }: { found: ReturnType<typeof usePlayers> })
                     </Button>
                 )}
             </div>
+            {dialog}
         </Card>
     );
 }
@@ -199,7 +212,10 @@ function Name({ player }: { player: PlayerSummary }) {
     return <ShownName name={player.name} former={player.former} label={player.label} player={player.id} />;
 }
 
-function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {
+/** A player of the list, as the actions call them, and what this account can do to them. */
+type Row = { player: PlayerSummary; name: string; actions: MenuItem[]; zone: string };
+
+function PlayerRow({ player, name, actions, canAct, zone }: Row & { canAct: boolean }) {
     const { t, format } = useI18n();
     const number = cn(table.td, 'text-right whitespace-nowrap');
     return (
@@ -233,6 +249,11 @@ function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {
             <td className={table.td}>
                 <OnlineState online={player.online} />
             </td>
+            {canAct && (
+                <td className={cn(table.td, 'w-0 pl-0 text-right')}>
+                    <PlayerMenu name={name} actions={actions} />
+                </td>
+            )}
         </tr>
     );
 }
@@ -247,14 +268,17 @@ function Visit({ instant, zone }: { instant: string; zone: string }) {
     );
 }
 
-function PlayerItem({ player, zone }: { player: PlayerSummary; zone: string }) {
+function PlayerItem({ player, name, actions, zone }: Row) {
     const { t, format } = useI18n();
     const sorts = t.players.list.sorts;
     return (
         <li className="flex flex-col gap-1.5 border-b border-line px-4 py-3 last:border-b-0">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <Name player={player} />
-                <OnlineState online={player.online} />
+            <div className="flex items-start justify-between gap-x-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <Name player={player} />
+                    <OnlineState online={player.online} />
+                </div>
+                <PlayerMenu name={name} actions={actions} className="-mt-1" />
             </div>
             <CopyValue
                 value={player.license}

@@ -3,15 +3,12 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
     ArrowLeft,
     ArrowRight,
-    Ban as BanIcon,
     Clapperboard,
     ChartColumn,
     Clock,
     Fingerprint,
     History,
     Link2,
-    LogOut,
-    MessageSquare,
     OctagonX,
     Signature,
     Tag,
@@ -22,7 +19,6 @@ import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import type { LinkedLicence } from '../api/generated/LinkedLicence';
 import { Permission } from '../api/generated/Permission';
-import type { Target } from '../api/moderation';
 import type { PlayerDrop } from '../api/generated/PlayerDrop';
 import type { PlayerProfile } from '../api/generated/PlayerProfile';
 import type { SeenLabel } from '../api/generated/SeenLabel';
@@ -31,7 +27,6 @@ import {
     allPlayers,
     fillDays,
     forgetPlayer,
-    onlineQuery,
     profileQuery,
     sessionsOf,
     shortLicence,
@@ -39,7 +34,6 @@ import {
     totalOf,
 } from '../api/players';
 import { allows, useMe } from '../auth/me';
-import { BanDialog } from '../bans/dialogs';
 import { PlayerBans } from '../bans/PlayerBans';
 import { ActivityChart } from '../charts/ActivityChart';
 import { ATTRIBUTION } from '../charts/PlayersChart';
@@ -55,13 +49,11 @@ import { errorMessage } from '../i18n/errors';
 import { FIGURE, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { KickDialog, MessageDialog } from '../moderation/dialogs';
-import { WatchButton } from '../views/WatchButton';
 import { Tile, type Fact } from '../overview/Tiles';
+import { usePlayerActions } from '../players/actions';
 import { DROP_ICONS, LabelChip, OnlineState, PlayerName, useVisit, ZoneNote } from '../players/words';
 import { useWhen } from '../lib/useWhen';
-import { MarkDialog } from '../recordings/actions';
-import { useKeptMinutes, useMarks } from '../recordings/marks';
+import { useMarks } from '../recordings/marks';
 
 /** The days the activity chart covers, as the API reads them. */
 const ACTIVITY_DAYS = 90;
@@ -115,21 +107,10 @@ function Profile({ profile }: { profile: PlayerProfile }) {
     const me = useMe();
     const visit = useVisit(profile.zone);
     const [forgetting, setForgetting] = useState(false);
-    const [banning, setBanning] = useState(false);
-    const [banned, setBanned] = useState<string | null>(null);
-    const [acting, setActing] = useState<{ action: 'kick' | 'message'; target: Target } | null>(null);
-    const marks = useMarks();
-    const mark = marks?.get(profile.license) ?? null;
-    const minutes = useKeptMinutes();
-    // Whether the player was marked when the dialog opened, which its outcome speaks of.
-    const [marking, setMarking] = useState<boolean | null>(null);
+    const { actionsFor, dialog } = usePlayerActions();
+    const mark = useMarks()?.get(profile.license) ?? null;
     const when = useWhen();
     const label = profile.labels[0];
-    // The session under way gives the server ID a kick or a message is sent to.
-    const online = useQuery({ ...onlineQuery, enabled: profile.online });
-    const session = online.data?.players.find((player) => player.player === profile.id);
-    const target: Target | null =
-        session === undefined ? null : { netId: session.netId, name: profile.name, license: profile.license };
     return (
         <>
             <div className="page-head">
@@ -138,44 +119,20 @@ function Profile({ profile }: { profile: PlayerProfile }) {
                 </h1>
                 <div className="flex flex-wrap items-center gap-3 max-md:w-full">
                     <ZoneNote zone={profile.zone} />
-                    {target !== null && (
-                        <WatchButton
-                            watched={{ netId: target.netId, name: profile.name }}
-                            className="max-md:flex-1"
-                        />
-                    )}
-                    {target !== null && allows(me, Permission.PlayersMessage) && (
+                    {actionsFor({
+                        name: profile.name === '' ? t.players.noName : profile.name,
+                        license: profile.license,
+                        profile: profile.id,
+                    }).map((action) => (
                         <Button
-                            icon={MessageSquare}
+                            key={action.id}
+                            icon={action.icon}
                             className="max-md:flex-1"
-                            onClick={() => setActing({ action: 'message', target })}
+                            onClick={action.onSelect}
                         >
-                            {t.moderation.message}
+                            {action.label}
                         </Button>
-                    )}
-                    {target !== null && allows(me, Permission.PlayersKick) && (
-                        <Button
-                            icon={LogOut}
-                            className="max-md:flex-1"
-                            onClick={() => setActing({ action: 'kick', target })}
-                        >
-                            {t.moderation.kick}
-                        </Button>
-                    )}
-                    {marks !== null && allows(me, Permission.RecordingsManage) && (
-                        <Button
-                            icon={Clapperboard}
-                            className="max-md:flex-1"
-                            onClick={() => setMarking(mark !== null)}
-                        >
-                            {mark === null ? t.recordings.mark.action : t.recordings.marks.stop}
-                        </Button>
-                    )}
-                    {allows(me, Permission.PlayersBan) && (
-                        <Button icon={BanIcon} className="max-md:flex-1" onClick={() => setBanning(true)}>
-                            {t.bans.profile.ban}
-                        </Button>
-                    )}
+                    ))}
                     {me.isOwner && (
                         <Button icon={UserX} className="max-md:flex-1" onClick={() => setForgetting(true)}>
                             {words.forget.button}
@@ -183,7 +140,6 @@ function Profile({ profile }: { profile: PlayerProfile }) {
                     )}
                 </div>
             </div>
-            {banned !== null && <Notice tone="success">{t.bans.banned(banned)}</Notice>}
             {allows(me, Permission.BansView) && <PlayerBans player={profile.id} zone={profile.zone} />}
             <section className="card p-5 max-md:p-4" aria-label={words.facts}>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:flex md:flex-wrap md:gap-x-9">
@@ -245,37 +201,7 @@ function Profile({ profile }: { profile: PlayerProfile }) {
             )}
             {profile.linked !== null && <LinkedCard linked={profile.linked} />}
             {forgetting && <ForgetDialog profile={profile} onClose={() => setForgetting(false)} />}
-            {acting?.action === 'kick' && (
-                <KickDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
-            {acting?.action === 'message' && (
-                <MessageDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
-            {marking !== null && (
-                <MarkDialog
-                    player={{ license: profile.license, name: profile.name }}
-                    marked={marking}
-                    minutes={minutes}
-                    onClose={() => setMarking(null)}
-                />
-            )}
-            {banning && (
-                <BanDialog
-                    target={{
-                        player: {
-                            id: profile.id,
-                            name: profile.name,
-                            license: profile.license,
-                            online: profile.online,
-                        },
-                    }}
-                    onClose={() => setBanning(false)}
-                    onBanned={(ban) => {
-                        setBanning(false);
-                        setBanned(ban.code);
-                    }}
-                />
-            )}
+            {dialog}
         </>
     );
 }

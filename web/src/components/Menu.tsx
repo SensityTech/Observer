@@ -52,6 +52,7 @@ export function Menu({ label, buttonClassName, children, items, placement, heade
             if (placement === 'below-end') {
                 popover.style.top = `${box.bottom + GAP}px`;
                 popover.style.right = `${viewport.clientWidth - box.right}px`;
+                popover.style.left = 'auto';
             } else {
                 popover.style.bottom = `${viewport.clientHeight - box.top + GAP}px`;
                 popover.style.left = `${box.left}px`;
@@ -67,12 +68,21 @@ export function Menu({ label, buttonClassName, children, items, placement, heade
             if (event.newState !== 'open' || anchor === null) {
                 return;
             }
-            const shown = popover.getBoundingClientRect();
-            if (placement === 'below-end' && shown.bottom > viewport.clientHeight - GAP) {
-                const box = anchor.getBoundingClientRect();
-                if (box.top - GAP - shown.height >= GAP) {
-                    popover.style.top = `${box.top - GAP - shown.height}px`;
-                }
+            const box = anchor.getBoundingClientRect();
+            // Its own size, not its box on screen: the menu is still growing into place.
+            const { offsetWidth: width, offsetHeight: height } = popover;
+            if (
+                placement === 'below-end' &&
+                box.bottom + GAP + height > viewport.clientHeight - GAP &&
+                box.top - GAP - height >= GAP
+            ) {
+                popover.style.top = `${box.top - GAP - height}px`;
+            }
+            // A button near the left edge has no room for the menu before its end.
+            if (placement === 'below-end' && box.right - width < GAP) {
+                const furthest = viewport.clientWidth - GAP - width;
+                popover.style.right = 'auto';
+                popover.style.left = `${Math.max(GAP, Math.min(box.left, furthest))}px`;
             }
             popover.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
             unwatch = watchDrift(anchor, () => popover.hidePopover());

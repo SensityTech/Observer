@@ -1,12 +1,9 @@
-import { useNavigate } from '@tanstack/react-router';
-import { CircleCheck, Filter, Lock, OctagonAlert, TriangleAlert, User } from 'lucide-react';
+import { CircleCheck, Lock, OctagonAlert, TriangleAlert } from 'lucide-react';
 
 import type { LogLine } from '../api/generated/LogLine';
 import type { LogPlayer } from '../api/generated/LogPlayer';
-import { Permission } from '../api/generated/Permission';
-import { allows, useMe } from '../auth/me';
 import { Chip } from '../components/Chip';
-import { Menu } from '../components/Menu';
+import { Menu, type MenuItem } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useServerName } from '../servers/ServersChoice';
@@ -20,6 +17,9 @@ const LEVEL_CHIP = {
     warning: { tone: 'warning', icon: TriangleAlert },
     error: { tone: 'danger', icon: OctagonAlert },
 } as const;
+
+/** What a line's player opens: nothing for one the line knows no licence of. */
+export type PlayerMenuFor = (player: LogPlayer) => MenuItem[];
 
 const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -39,20 +39,20 @@ export function LogRow({
     showChannel,
     fresh,
     time,
-    onPlayer,
+    menuFor,
 }: {
     line: LogLine;
     showChannel: boolean;
     fresh: boolean;
     time: string;
-    onPlayer: (license: string) => void;
+    menuFor: PlayerMenuFor;
 }) {
     const { t, format } = useI18n();
     const server = useServerName();
     const sentence = sentenceOf(t, line);
     const player =
         line.player === null ? null : (
-            <Who player={line.player} label={line.player.label} onPlayer={onPlayer} />
+            <Who player={line.player} label={line.player.label} menuFor={menuFor} />
         );
     const level = line.level === 'info' ? null : LEVEL_CHIP[line.level];
     const outcome = line.event?.kind === 'audit' ? line.event.outcome : 'success';
@@ -107,7 +107,7 @@ export function LogRow({
                         <Who
                             player={line.target}
                             label={line.target.label ?? t.logs.target}
-                            onPlayer={onPlayer}
+                            menuFor={menuFor}
                         />
                     )}
                     {outcome !== 'success' && (
@@ -144,13 +144,13 @@ export function LogRow({
 function Who({
     player,
     label,
-    onPlayer,
+    menuFor,
 }: {
     player: LogPlayer;
     label: string | null;
-    onPlayer: (license: string) => void;
+    menuFor: PlayerMenuFor;
 }) {
-    const chip = <PlayerChip player={player} onPlayer={onPlayer} />;
+    const chip = <PlayerChip player={player} menuFor={menuFor} />;
     if (label === null) {
         return chip;
     }
@@ -162,11 +162,9 @@ function Who({
     );
 }
 
-/** The player a line is about: their lines, and their profile for who sees the players. */
-function PlayerChip({ player, onPlayer }: { player: LogPlayer; onPlayer: (license: string) => void }) {
+/** The player a line is about, named by its chip, which opens what can be done with them. */
+function PlayerChip({ player, menuFor }: { player: LogPlayer; menuFor: PlayerMenuFor }) {
     const { t } = useI18n();
-    const me = useMe();
-    const navigate = useNavigate();
     const name = playerName(t, player);
     const id = player.serverId === null || player.name === null ? null : t.logs.serverId(player.serverId);
     const look = (
@@ -185,18 +183,9 @@ function PlayerChip({ player, onPlayer }: { player: LogPlayer; onPlayer: (licens
     );
     const chip =
         'inline-flex h-5.5 max-w-full items-center gap-1.25 rounded-pill border border-line bg-surface-2 pr-1.75 pl-1 text-meta whitespace-nowrap';
-    const license = player.license;
-    if (license === null) {
+    const items = menuFor(player);
+    if (items.length === 0) {
         return <span className={cn(chip, 'text-ink')}>{look}</span>;
-    }
-    const profile = player.profile;
-    const items = [{ label: t.logs.playerPick, icon: Filter, onSelect: () => onPlayer(license) }];
-    if (profile !== null && allows(me, Permission.PlayersView)) {
-        items.push({
-            label: t.logs.openProfile,
-            icon: User,
-            onSelect: () => void navigate({ to: '/players/$id', params: { id: String(profile) } }),
-        });
     }
     return (
         <Menu

@@ -1,13 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import {
-    Ban as BanIcon,
     ExternalLink,
     Image as ImageIcon,
     LocateFixed,
-    LogOut,
     Map as MapIcon,
-    MessageSquare,
     RotateCw,
     Search,
     X,
@@ -21,10 +18,8 @@ import type { MapPlayer } from '../api/generated/MapPlayer';
 import type { MapSettings } from '../api/generated/MapSettings';
 import { Permission } from '../api/generated/Permission';
 import { mapQuery } from '../api/map';
-import type { Target } from '../api/moderation';
 import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
-import { BanDialog } from '../bans/dialogs';
 import { Button, buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { FieldError, inputClass } from '../components/Field';
@@ -44,11 +39,10 @@ import { tierOf, type Tier } from '../map/geometry';
 import { useImageDrawn } from '../map/ImageTiles';
 import { MapCanvas, TIER_MARK, type Dot, type MapImageShown } from '../map/MapCanvas';
 import type { MapSearch } from '../map/search';
-import { KickDialog, MessageDialog } from '../moderation/dialogs';
+import { usePlayerActions } from '../players/actions';
 import { TILE_STYLES, isTileStyle, type TileStyle } from '../map/tiles';
 import { extend, type Trails } from '../map/trails';
 import { useServerStatus } from '../server/context';
-import { useCanWatch, WatchButton } from '../views/WatchButton';
 
 /** Until the settings are read: the grid, so that nothing is asked of Rockstar's servers unasked. */
 const DEFAULTS: MapSettings = {
@@ -116,8 +110,7 @@ export function MapPage() {
     const [find, setFind] = useState('');
     const [missed, setMissed] = useState(false);
     const [focus, setFocus] = useState<{ id: number; at: number } | null>(null);
-    const [banning, setBanning] = useState<MapPlayer | null>(null);
-    const [acting, setActing] = useState<{ action: 'kick' | 'message'; target: Target } | null>(null);
+    const { actionsFor, dialog } = usePlayerActions();
     // The style Rockstar's servers did not send, until another is chosen or the page asks again.
     const [unsent, setUnsent] = useState<string | null>(null);
     const now = useNow(1_000);
@@ -184,19 +177,15 @@ export function MapPage() {
                   ? 'cutting'
                   : null;
     const running = status !== null && ['starting', 'online', 'degraded', 'hung'].includes(status.state);
-    const canBan = allows(me, Permission.PlayersBan);
-    const canKick = allows(me, Permission.PlayersKick);
-    const canMessage = allows(me, Permission.PlayersMessage);
-    const canWatch = useCanWatch();
-    const act = (action: 'kick' | 'message', player: MapPlayer) =>
-        setActing({
-            action,
-            target: {
-                netId: player.netId,
-                name: player.name ?? words.unnamed(player.netId),
-                license: session?.license ?? null,
-            },
-        });
+    const actions =
+        chosen === null
+            ? []
+            : actionsFor({
+                  name: nameOf(chosen),
+                  license: session?.license ?? null,
+                  profile: chosen.player,
+                  netId: chosen.netId,
+              });
 
     const show = (netId: number) => {
         setSelected(netId);
@@ -294,15 +283,8 @@ export function MapPage() {
                         {following ? words.following : words.follow}
                     </Button>
                 </div>
-                {(chosen.player !== null || canMessage || canKick || canWatch) && (
+                {(chosen.player !== null || actions.length > 0) && (
                     <div className="flex flex-wrap gap-2 [&>*]:flex-[1_1_40%]">
-                        <WatchButton
-                            size="sm"
-                            watched={{
-                                netId: chosen.netId,
-                                name: chosen.name ?? words.unnamed(chosen.netId),
-                            }}
-                        />
                         {chosen.player !== null && (
                             <Link
                                 to="/players/$id"
@@ -313,21 +295,11 @@ export function MapPage() {
                                 {words.profile}
                             </Link>
                         )}
-                        {canMessage && (
-                            <Button size="sm" icon={MessageSquare} onClick={() => act('message', chosen)}>
-                                {t.moderation.message}
+                        {actions.map((action) => (
+                            <Button key={action.id} size="sm" icon={action.icon} onClick={action.onSelect}>
+                                {action.label}
                             </Button>
-                        )}
-                        {canKick && (
-                            <Button size="sm" icon={LogOut} onClick={() => act('kick', chosen)}>
-                                {t.moderation.kick}
-                            </Button>
-                        )}
-                        {canBan && chosen.player !== null && (
-                            <Button size="sm" icon={BanIcon} onClick={() => setBanning(chosen)}>
-                                {words.ban}
-                            </Button>
-                        )}
+                        ))}
                     </div>
                 )}
             </section>
@@ -627,26 +599,7 @@ export function MapPage() {
                     }}
                 />
             )}
-            {banning !== null && banning.player !== null && (
-                <BanDialog
-                    target={{
-                        player: {
-                            id: banning.player,
-                            name: banning.name ?? words.unnamed(banning.netId),
-                            license: session?.license ?? '',
-                            online: true,
-                        },
-                    }}
-                    onClose={() => setBanning(null)}
-                    onBanned={() => setBanning(null)}
-                />
-            )}
-            {acting?.action === 'kick' && (
-                <KickDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
-            {acting?.action === 'message' && (
-                <MessageDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
+            {dialog}
         </div>
     );
 }

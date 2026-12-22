@@ -51,7 +51,6 @@ export const map = section('map', {
     ping: 'Ping',
     position: 'Position',
     profile: 'Profil',
-    ban: 'Bannir…',
     dot: (name, tier, playTime) => (playTime === null ? `${name}, ${tier}` : `${name}, ${tier}, ${playTime}`),
     unnamed: (netId) => `Joueur #${netId}`,
     every: (value) =>
@@ -402,10 +401,10 @@ export const bans = section('bans', {
             ? 'N’a jamais refusé personne'
             : `A refusé ${count(times, { one: 'fois', other: 'fois' })}`,
     empty: {
-        active: 'Personne n’est banni. Bannissez un joueur depuis son profil, ou des identifiants avec le bouton ci-dessus.',
+        active: 'Personne n’est banni. Bannissez un joueur depuis le menu à côté de son nom, ou des identifiants avec le bouton ci-dessus.',
         ended: 'Aucun ban n’est encore arrivé à son terme.',
         lifted: 'Aucun ban n’a été levé.',
-        all: 'Aucun ban pour l’instant. Bannissez un joueur depuis son profil, ou des identifiants avec le bouton ci-dessus.',
+        all: 'Aucun ban pour l’instant. Bannissez un joueur depuis le menu à côté de son nom, ou des identifiants avec le bouton ci-dessus.',
     },
     noMatch: 'Aucun ban ne correspond à cette recherche.',
     loading: 'Chargement des bans',
@@ -507,7 +506,6 @@ export const bans = section('bans', {
         submit: 'Lever le ban',
     },
     profile: {
-        ban: 'Bannir…',
         banned: 'Banni',
         title: 'Bans',
         meta: (all, active) =>
@@ -536,6 +534,7 @@ export const moderation = section('moderation', {
     actions: (name) => `Actions pour ${name}`,
     openProfile: 'Ouvrir le profil',
     kick: 'Kick…',
+    ban: 'Bannir…',
     message: 'Message…',
     more: 'Plus d’actions serveur',
     counter: (used, max) => `${number(used)} / ${number(max)}`,

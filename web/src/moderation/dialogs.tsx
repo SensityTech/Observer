@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LogOut, Megaphone, Send } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { characters } from '../api/bans';
 import {
@@ -12,17 +12,15 @@ import {
     messagePlayer,
     type Target,
 } from '../api/moderation';
-import { onlineQuery } from '../api/players';
+import { ACTED_AFTER_MS, onlineQuery } from '../api/players';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { Notice } from '../components/Notice';
 import { TextArea } from '../components/TextArea';
+import { useDoneButton } from '../components/useDoneButton';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useServerStatus } from '../server/context';
-
-/** How long after its answer the server has acted, and the list of who is connected is read again. */
-const ACTED_AFTER_MS = 1_000;
 
 /**
  * A dialog that sends one text about the players connected now, then says what became of it: the
@@ -69,14 +67,7 @@ function TextDialog<T>({
             setTimeout(() => void client.invalidateQueries(onlineQuery), ACTED_AFTER_MS);
         },
     });
-    const close = useRef<HTMLButtonElement>(null);
-    const sent = sending.isSuccess;
-    // The button that sent it is gone: the keyboard goes to the one that is left.
-    useEffect(() => {
-        if (sent) {
-            close.current?.focus();
-        }
-    }, [sent]);
+    const close = useDoneButton(sending.isSuccess);
 
     if (sending.isSuccess) {
         return (

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Clapperboard } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import {
     allRecordings,
@@ -14,6 +14,7 @@ import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { useDoneButton } from '../components/useDoneButton';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { titleOf } from './words';
@@ -113,16 +114,9 @@ export function MarkDialog({
         },
         onSuccess: () => void client.invalidateQueries(allRecordings),
     });
-    const close = useRef<HTMLButtonElement>(null);
-    const done = change.isSuccess;
-    // The button that sent it is gone: the keyboard goes to the one that is left.
-    useEffect(() => {
-        if (done) {
-            close.current?.focus();
-        }
-    }, [done]);
+    const close = useDoneButton(change.isSuccess);
 
-    if (done) {
+    if (change.isSuccess) {
         return (
             <Dialog
                 title={marked ? words.stopTitle(player.name) : words.title(player.name)}

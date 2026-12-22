@@ -6,20 +6,26 @@ import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { onlineQuery, shortLicence } from '../api/players';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
+import type { MenuItem } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { useCanWatch, WatchButton } from '../views/WatchButton';
-import { ShownName } from './words';
+import { WatchButton } from '../views/WatchButton';
+import { PlayerMenu, usePlayerActions, type NamedPlayer } from './actions';
+import { nameOf, ShownName } from './words';
 
 /** Who is connected now: a confirmed player by name and licence, the others by their state only. */
 export function OnlineCard() {
     const { t } = useI18n();
     const words = t.players.now;
     const online = useQuery(onlineQuery);
-    const players = online.data?.players ?? [];
-    const canWatch = useCanWatch();
+    const { menuFor, dialog } = usePlayerActions();
+    const players = (online.data?.players ?? []).map((player) => {
+        const named = namedOf(player, words.serverId);
+        return { player, named, actions: menuFor(named) };
+    });
+    const canAct = players.some(({ actions }) => actions.length > 0);
     return (
         <Card
             id="players-online"
@@ -62,7 +68,7 @@ export function OnlineCard() {
                                     <th scope="col" className={cn(table.th, 'text-right')}>
                                         {words.total}
                                     </th>
-                                    {canWatch && (
+                                    {canAct && (
                                         <th scope="col" className={table.th}>
                                             <span className="sr-only">{words.actions}</span>
                                         </th>
@@ -70,19 +76,20 @@ export function OnlineCard() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {players.map((player) => (
-                                    <OnlineRow key={player.netId} player={player} canWatch={canWatch} />
+                                {players.map((row) => (
+                                    <OnlineRow key={row.player.netId} {...row} canAct={canAct} />
                                 ))}
                             </tbody>
                         </table>
                     </div>
                     <ul className="flex flex-col md:hidden">
-                        {players.map((player) => (
-                            <OnlineItem key={player.netId} player={player} />
+                        {players.map((row) => (
+                            <OnlineItem key={row.player.netId} {...row} />
                         ))}
                     </ul>
                 </>
             )}
+            {dialog}
         </Card>
     );
 }
@@ -122,13 +129,19 @@ function Licence({ player }: { player: OnlinePlayer }) {
     );
 }
 
-/** How the views and the watch button name a player: the name the server gave, or the server id. */
-const watchedOf = (player: OnlinePlayer, serverId: (id: number) => string) => ({
+type Named = NamedPlayer & { netId: number };
+
+/** What the actions call a player: as the list does, or by their server ID while they have no name. */
+const namedOf = (player: OnlinePlayer, serverId: (id: number) => string): Named => ({
+    name: nameOf(player.name, player.label) || serverId(player.netId),
+    license: player.license,
+    profile: player.player,
     netId: player.netId,
-    name: player.name ?? serverId(player.netId),
 });
 
-function OnlineRow({ player, canWatch }: { player: OnlinePlayer; canWatch: boolean }) {
+type Row = { player: OnlinePlayer; named: Named; actions: MenuItem[] };
+
+function OnlineRow({ player, named, actions, canAct }: Row & { canAct: boolean }) {
     const { t, format } = useI18n();
     return (
         <tr className={table.row}>
@@ -145,25 +158,29 @@ function OnlineRow({ player, canWatch }: { player: OnlinePlayer; canWatch: boole
             <td className={cn(table.td, 'text-right font-semibold whitespace-nowrap text-ink')}>
                 {player.totalMs === null ? '' : format.playTime(player.totalMs)}
             </td>
-            {canWatch && (
+            {canAct && (
                 <td className={cn(table.td, 'w-0 text-right')}>
-                    <WatchButton iconOnly watched={watchedOf(player, t.players.now.serverId)} />
+                    <span className="inline-flex">
+                        <WatchButton iconOnly watched={named} />
+                        <PlayerMenu name={named.name} actions={actions} />
+                    </span>
                 </td>
             )}
         </tr>
     );
 }
 
-function OnlineItem({ player }: { player: OnlinePlayer }) {
+function OnlineItem({ player, named, actions }: Row) {
     const { t, format } = useI18n();
     const words = t.players.now;
     return (
         <li className="flex flex-col gap-1.5 border-b border-line px-4 py-3 last:border-b-0">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <Who player={player} />
-                <span className="flex items-center gap-2">
+                <span className="-my-2 flex items-center gap-2">
                     <span className="font-mono text-meta text-ink-3">{words.serverId(player.netId)}</span>
-                    <WatchButton iconOnly watched={watchedOf(player, words.serverId)} />
+                    <WatchButton iconOnly watched={named} />
+                    <PlayerMenu name={named.name} actions={actions} />
                 </span>
             </div>
             <Licence player={player} />

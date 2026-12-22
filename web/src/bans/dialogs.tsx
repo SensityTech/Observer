@@ -5,11 +5,13 @@ import { useId, useState } from 'react';
 import { allBans, banPlayer, banTemplatesQuery, editBan, liftBan } from '../api/bans';
 import type { Ban } from '../api/generated/Ban';
 import type { BanScope } from '../api/generated/BanScope';
+import { ACTED_AFTER_MS, onlineQuery } from '../api/players';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { FieldError, inputClass, TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { useDoneButton } from '../components/useDoneButton';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -30,7 +32,7 @@ import { minutesOf, useBanScope } from './words';
 
 /** Who is banned: a player Observer knows, or identifiers typed by hand. */
 export type BanTarget =
-    { player: { id: number; name: string; license: string; online: boolean } } | { player: null };
+    { player: { id: number; name: string; license: string | null; online: boolean } } | { player: null };
 
 /** Bans a player, or identifiers typed by hand, for a length and a reason the player reads. */
 export function BanDialog({
@@ -40,7 +42,8 @@ export function BanDialog({
 }: {
     target: BanTarget;
     onClose: () => void;
-    onBanned: (ban: Ban) => void;
+    /** Where the page itself says the ban is made: the dialog does, with its ID, otherwise. */
+    onBanned?: (ban: Ban) => void;
 }) {
     const { t } = useI18n();
     const words = t.bans.dialog;
@@ -78,10 +81,12 @@ export function BanDialog({
                 scope: scopes === null ? 'everyServer' : scope,
             }),
         onSuccess: async (made) => {
+            setTimeout(() => void client.invalidateQueries(onlineQuery), ACTED_AFTER_MS);
             await client.invalidateQueries(allBans);
-            onBanned(made);
+            onBanned?.(made);
         },
     });
+    const close = useDoneButton(ban.isSuccess);
     const submit = () => {
         setTried(true);
         if (minutes !== undefined && !reasonWrong && !identifiersWrong && !ban.isPending) {
@@ -99,9 +104,25 @@ export function BanDialog({
                         : words.lengths[length.length],
                 );
 
+    const title = target.player === null ? words.titleIdentifiers : words.titlePlayer(target.player.name);
+    if (ban.isSuccess) {
+        return (
+            <Dialog
+                title={title}
+                onClose={onClose}
+                footer={
+                    <Button ref={close} tone="ink" onClick={onClose}>
+                        {t.common.close}
+                    </Button>
+                }
+            >
+                <Notice tone="success">{t.bans.banned(ban.data.code)}</Notice>
+            </Dialog>
+        );
+    }
     return (
         <Dialog
-            title={target.player === null ? words.titleIdentifiers : words.titlePlayer(target.player.name)}
+            title={title}
             onClose={onClose}
             closeOnBackdrop={reason === '' && typed === ''}
             onSubmit={submit}
@@ -116,7 +137,7 @@ export function BanDialog({
                 </>
             }
         >
-            {target.player !== null && (
+            {target.player !== null && target.player.license !== null && (
                 <p className="-mt-1.5 font-mono text-small text-ink-3 [overflow-wrap:anywhere]">
                     {words.licence(target.player.license, target.player.online)}
                 </p>

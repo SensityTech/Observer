@@ -17,6 +17,9 @@ const PATH = () => serverPath('/players');
 /** Every players query: what an import or a forgotten player changes. */
 export const allPlayers = { queryKey: ['players'] };
 
+/** How long after it answers the server has acted on a player: who is connected is then read again. */
+export const ACTED_AFTER_MS = 1_000;
+
 /** Who is connected, read again every 10 s while someone looks. */
 export const onlineQuery = queryOptions({
     queryKey: ['players', 'online'],

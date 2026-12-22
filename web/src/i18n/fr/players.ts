@@ -411,7 +411,7 @@ export const recordings = section('recordings', {
     deleted: (title) => `${title}\u00a0: supprimé.`,
     retention: (keep) =>
         `Au-delà de ${number(keep)}, les plus anciens enregistrements partent en premier. Un enregistrement gardé ne part jamais tout seul.`,
-    empty: 'Aucune mort enregistrée pour l’instant. Marquez un joueur depuis son menu dans la colonne des joueurs ou depuis son profil\u00a0: sa prochaine mort ou son prochain meurtre est enregistré.',
+    empty: 'Aucune mort enregistrée pour l’instant. Marquez un joueur depuis le menu à côté de son nom, ou depuis son profil\u00a0: sa prochaine mort ou son prochain meurtre est enregistré.',
     emptyKept:
         'Aucun enregistrement n’est gardé. Gardez-en un avec son épingle, et la rétention ne le supprime jamais.',
     loadFailed: 'Les enregistrements n’ont pas pu être lus.',
@@ -427,7 +427,7 @@ export const recordings = section('recordings', {
         stopName: (name) => `Ne plus enregistrer les morts de ${name}`,
         stopped: (name) => `Les morts de ${name} ne sont plus enregistrées.`,
         none: 'Aucun joueur n’est marqué. Leur jeu ne garde rien.',
-        footer: 'Marquez un joueur depuis son menu dans la colonne des joueurs, ou depuis son profil.',
+        footer: 'Marquez un joueur depuis le menu à côté de son nom, ou depuis son profil.',
         loadFailed: 'Les joueurs marqués n’ont pas pu être lus.',
     },
     player: {

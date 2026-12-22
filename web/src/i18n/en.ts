@@ -2312,7 +2312,6 @@ export const en = {
         ping: 'Ping',
         position: 'Position',
         profile: 'Profile',
-        ban: 'Ban…',
         dot: (name: string, tier: string, playTime: string | null) =>
             playTime === null ? `${name}, ${tier}` : `${name}, ${tier}, ${playTime}`,
         unnamed: (netId: number) => `Player #${netId}`,
@@ -2577,10 +2576,10 @@ export const en = {
         refused: (times: number) =>
             times === 0 ? 'Never refused anyone' : `Refused ${count(times, { one: 'time', other: 'times' })}`,
         empty: {
-            active: 'No one is banned. Ban a player from their profile, or ban identifiers with the button above.',
+            active: 'No one is banned. Ban a player from the menu beside their name, or ban identifiers with the button above.',
             ended: 'No ban has run out yet.',
             lifted: 'No ban was lifted.',
-            all: 'No ban yet. Ban a player from their profile, or ban identifiers with the button above.',
+            all: 'No ban yet. Ban a player from the menu beside their name, or ban identifiers with the button above.',
         } satisfies Record<BanFilter, string>,
         noMatch: 'No ban matches this search.',
         loading: 'Loading the bans',
@@ -2681,7 +2680,6 @@ export const en = {
             submit: 'Lift ban',
         },
         profile: {
-            ban: 'Ban…',
             banned: 'Banned',
             title: 'Bans',
             meta: (all: number, active: number) =>
@@ -2710,6 +2708,7 @@ export const en = {
         actions: (name: string) => `Actions for ${name}`,
         openProfile: 'Open profile',
         kick: 'Kick…',
+        ban: 'Ban…',
         message: 'Message…',
         more: 'More server actions',
         counter: (used: number, max: number) => `${formatNumber('en', used)} / ${formatNumber('en', max)}`,
@@ -6517,8 +6516,7 @@ export const en = {
         emptyBody:
             'Observer writes its own channels as players join and the staff acts. Your resources write theirs through the bridge, from contract 8:',
         openDocs: 'Open the documentation',
-        playerMenu: (name: string) => `${name}: show their lines or their profile`,
-        openProfile: 'Open their profile',
+        playerMenu: (name: string) => `${name}: their lines, their profile and the actions`,
         serverId: (id: number) => `#${formatNumber('en', id)}`,
         resource: (name: string) => `from ${name}`,
         events: {
@@ -8852,7 +8850,7 @@ export const en = {
         deleted: (title: string) => `${title} was deleted.`,
         retention: (keep: number) =>
             `Beyond ${formatNumber('en', keep)}, the oldest recordings go first. A kept one never goes on its own.`,
-        empty: 'No death recorded yet. Mark a player from their menu in the players column or from their profile: their next death or kill is recorded.',
+        empty: 'No death recorded yet. Mark a player from the menu beside their name, or from their profile: their next death or kill is recorded.',
         emptyKept: 'No recording is kept. Keep one with its pin, and the retention never removes it.',
         loadFailed: 'The recordings could not be read.',
         marks: {
@@ -8867,7 +8865,7 @@ export const en = {
             stopName: (name: string) => `Stop recording ${name}'s deaths`,
             stopped: (name: string) => `${name}'s deaths are no longer recorded.`,
             none: 'No player is marked. Their game keeps nothing.',
-            footer: 'Mark a player from their menu in the players column, or from their profile.',
+            footer: 'Mark a player from the menu beside their name, or from their profile.',
             loadFailed: 'The marked players could not be read.',
         },
         player: {

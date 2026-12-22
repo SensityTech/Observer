@@ -2067,13 +2067,15 @@ txAdmin for that needs a resource that shows them.
 
 ## Bans
 
-The staff bans a player from their profile on the Players page, or bans identifiers typed by hand on the
-Bans page, with a reason and a length: an hour, a day, a week, a month, any number of minutes, or for
-good. A ban holds the player's licence and every other identifier and hardware token their profile
-links to, so a second account that shares their tokens is refused too. The Bans page lists active, ended
-and lifted bans, and finds them by any part of a name, a former one included, by licence, reason or ban
-ID; finding them by another identifier takes **View player identifiers**. Lifting a ban takes a permission of its own and keeps the ban in the
-list, with who lifted it and why. Every ban, every edit and every lift is in the audit log.
+The staff bans a player from the menu beside their name, in the players column, on the Players page and
+in the Logs, from the Live map or from their profile, or bans identifiers typed by hand on the Bans page,
+with a reason and a length: an hour, a day, a week, a month, any number of minutes, or for good. A ban
+holds the player's licence and every other identifier and hardware token their profile links to, so a
+second account that shares their tokens is refused too. The Bans page lists active, ended and lifted
+bans, and finds them by any part of a name, a former one included, by licence, reason or ban ID; finding
+them by another identifier takes **View player identifiers**. Lifting a ban takes a permission of its own
+and keeps the ban in the list, with who lifted it and why. Every ban, every edit and every lift is in the
+audit log.
 
 The settings' Bans and kicks category keeps **ban templates**: the reasons you ban for most, each with
 its usual length, in the order you put them. The ban dialog offers them, and picking one fills in the
@@ -2123,12 +2125,12 @@ contract. With **Send txAdmin's events too**, each ban made while the server run
 
 ## Kicks, announcements and messages
 
-The staff kicks a connected player from their row in **Online now**, from their profile or from the
-Live map, with a reason. The server drops them with the **kick message** of the settings' Bans and
-kicks category, which can name the reason and who kicked. A kick keeps no one out: the player can
-connect again at once. **Kick everyone**, in the menu beside Restart and Stop, drops every connected
-player with the same message. It empties the server as a restart does, so it takes **Start and stop
-the server** rather than **Kick players**.
+The staff kicks a connected player from the menu beside their name, wherever the panel names them, from
+their profile or from the Live map, with a reason. The server drops them with the **kick message** of the
+settings' Bans and kicks category, which can name the reason and who kicked. A kick keeps no one out: the
+player can connect again at once. **Kick everyone**, in the menu beside Restart and Stop, drops every
+connected player with the same message. It empties the server as a restart does, so it takes **Start and
+stop the server** rather than **Kick players**.
 
 **Send an announcement**, in the same menu, writes to the whole server, and **Message**, where a
 player is kicked from, to one connected player. Observer shows players nothing of either: the bridge

@@ -2,9 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
     Clapperboard,
-    Ellipsis,
-    LogOut,
-    MessageSquare,
     PanelRightClose,
     PanelRightOpen,
     Search,
@@ -19,13 +16,12 @@ import { Permission } from '../api/generated/Permission';
 import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { ApiError } from '../api/client';
 import { seriesQuery } from '../api/metrics';
-import type { Target } from '../api/moderation';
 import type { RecordingMark } from '../api/recordings';
 import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { buttonVariants } from '../components/Button';
 import { inputClass } from '../components/Field';
-import { Menu, type MenuItem } from '../components/Menu';
+import type { MenuItem } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { Sparkline } from '../components/Sparkline';
@@ -33,9 +29,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { secondsSince, useNow } from '../lib/useNow';
-import { KickDialog, MessageDialog } from '../moderation/dialogs';
-import { MarkDialog } from '../recordings/actions';
-import { useKeptMinutes, useMarks } from '../recordings/marks';
+import { useMarks } from '../recordings/marks';
+import { PlayerMenu, usePlayerActions, type NamedPlayer } from '../players/actions';
 import { nameOf } from '../players/words';
 import { useServerStatus } from '../server/context';
 import { WatchButton } from '../views/WatchButton';
@@ -50,9 +45,6 @@ export const COLUMN_WIDE = '(min-width: 1281px)';
 export const HIGH_PING = 150;
 
 export type Sort = 'name' | 'id' | 'time' | 'ping';
-
-/** What the staff does to a player of the list, from their row. */
-type Acting = { action: 'kick' | 'message' | 'record'; target: Target };
 
 /** Whether a dialog or a menu is open over the page. */
 const overlaid = () =>
@@ -173,7 +165,7 @@ export function OnlineColumn({
     const close = useRef<HTMLButtonElement>(null);
     const opener = useRef<HTMLElement | null>(null);
     // Held here, above the drawer, so that a dialog outlives the list that opened it.
-    const [acting, setActing] = useState<Acting | null>(null);
+    const { menuFor, dialog } = usePlayerActions();
 
     const fold = (next: boolean) => {
         setFolded(next);
@@ -220,7 +212,7 @@ export function OnlineColumn({
                 <aside className="online-wrap" aria-label={t.online.label}>
                     <div className="online">
                         <OnlinePanel
-                            onAct={setActing}
+                            menuFor={menuFor}
                             action={
                                 <button
                                     type="button"
@@ -275,7 +267,7 @@ export function OnlineColumn({
                         <div className="online">
                             {open && (
                                 <OnlinePanel
-                                    onAct={setActing}
+                                    menuFor={menuFor}
                                     action={
                                         <button
                                             ref={close}
@@ -294,19 +286,7 @@ export function OnlineColumn({
                     {open && <div className="scrim" aria-hidden="true" onClick={onClose} />}
                 </>
             )}
-            {acting?.action === 'kick' && (
-                <KickDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
-            {acting?.action === 'message' && (
-                <MessageDialog target={acting.target} onClose={() => setActing(null)} />
-            )}
-            {acting?.action === 'record' && acting.target.license !== null && (
-                <RecordDialog
-                    target={acting.target}
-                    license={acting.target.license}
-                    onClose={() => setActing(null)}
-                />
-            )}
+            {dialog}
         </>
     );
 }
@@ -337,7 +317,9 @@ export function OnlineButton({ open, onOpen }: { open: boolean; onOpen: () => vo
     );
 }
 
-function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Acting) => void }) {
+type MenuFor = (player: NamedPlayer) => MenuItem[];
+
+function OnlinePanel({ action, menuFor }: { action: ReactNode; menuFor: MenuFor }) {
     const { t, locale, format } = useI18n();
     const me = useMe();
     const words = t.online;
@@ -385,7 +367,7 @@ function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Act
         list = (
             <ul className="flex flex-col px-2 py-1.5">
                 {visible.map((player) => (
-                    <PlayerRow key={player.netId} player={player} marks={marks} onAct={onAct} />
+                    <PlayerRow key={player.netId} player={player} marks={marks} menuFor={menuFor} />
                 ))}
             </ul>
         );
@@ -460,14 +442,13 @@ function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Act
 function PlayerRow({
     player,
     marks,
-    onAct,
+    menuFor,
 }: {
     player: OnlinePlayer;
     marks: ReadonlyMap<string, RecordingMark> | null;
-    onAct: (acting: Acting) => void;
+    menuFor: MenuFor;
 }) {
     const { t, format } = useI18n();
-    const me = useMe();
     const recorded = player.license !== null && marks?.has(player.license) === true;
     const words = t.online;
     const confirmed = player.confirmation === 'confirmed';
@@ -522,41 +503,7 @@ function PlayerRow({
     );
     const label = words.row(name, player.netId, time, high ? `${ping}, ${words.highPing}` : ping);
     const row = 'flex h-9.5 min-w-0 flex-1 items-center gap-2.5 rounded-sm px-2 max-md:h-11';
-    const target: Target = {
-        netId: player.netId,
-        name: shown === null || shown === '' ? words.someone(player.netId) : shown,
-        license: player.license,
-    };
-    const actions: MenuItem[] = [
-        ...(allows(me, Permission.PlayersMessage)
-            ? [
-                  {
-                      label: t.moderation.message,
-                      icon: MessageSquare,
-                      onSelect: () => onAct({ action: 'message', target }),
-                  },
-              ]
-            : []),
-        ...(marks !== null && player.license !== null && allows(me, Permission.RecordingsManage)
-            ? [
-                  {
-                      label: recorded ? t.recordings.mark.stopAction : t.recordings.mark.action,
-                      icon: Clapperboard,
-                      onSelect: () => onAct({ action: 'record', target }),
-                  },
-              ]
-            : []),
-        ...(allows(me, Permission.PlayersKick)
-            ? [
-                  {
-                      label: t.moderation.kick,
-                      icon: LogOut,
-                      danger: true,
-                      onSelect: () => onAct({ action: 'kick', target }),
-                  },
-              ]
-            : []),
-    ];
+    const called = shown === null || shown === '' ? words.someone(player.netId) : shown;
     return (
         <li className="flex items-center">
             {player.player === null ? (
@@ -573,22 +520,18 @@ function PlayerRow({
             )}
             <WatchButton
                 iconOnly
-                watched={{ netId: target.netId, name: target.name }}
+                watched={{ netId: player.netId, name: called }}
                 className="flex-none text-ink-3"
             />
-            {actions.length > 0 && (
-                <Menu
-                    label={t.moderation.actions(target.name)}
-                    buttonClassName={cn(
-                        buttonVariants({ tone: 'ghost', size: 'icon-sm' }),
-                        'flex-none text-ink-3',
-                    )}
-                    items={actions}
-                    placement="below-end"
-                >
-                    <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
-                </Menu>
-            )}
+            <PlayerMenu
+                name={called}
+                actions={menuFor({
+                    name: called,
+                    license: player.license,
+                    profile: player.player,
+                    netId: player.netId,
+                })}
+            />
         </li>
     );
 }
@@ -615,28 +558,5 @@ function LastJoin({ players }: { players: readonly OnlinePlayer[] }) {
                 {joined}
             </span>
         </p>
-    );
-}
-
-/** Marking from the column: the dialog knows whether the player is marked when it opens. */
-function RecordDialog({
-    target,
-    license,
-    onClose,
-}: {
-    target: Target;
-    license: string;
-    onClose: () => void;
-}) {
-    const marks = useMarks();
-    const minutes = useKeptMinutes();
-    const [marked] = useState(() => marks?.has(license) === true);
-    return (
-        <MarkDialog
-            player={{ license, name: target.name }}
-            marked={marked}
-            minutes={minutes}
-            onClose={onClose}
-        />
     );
 }

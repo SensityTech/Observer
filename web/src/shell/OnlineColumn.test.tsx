@@ -15,7 +15,9 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { COLUMN_KEY, COLUMN_WIDE, OnlineColumn } from './OnlineColumn';
 
 // The rows open profiles; no router runs here.
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', () => ({
+    useNavigate: () => navigate,
     Link: ({
         to,
         params,
@@ -50,6 +52,11 @@ const MODERATOR: Me = {
 };
 /** A moderator who also kicks and messages players, with what those permissions imply. */
 const KICKER: Me = { ...MODERATOR, permissions: 'a0014000' };
+/** A moderator who also bans players, with what that implies. */
+const BANNER: Me = {
+    ...MODERATOR,
+    permissions: (0x4000n | Permission.PlayersBan | Permission.BansView).toString(16),
+};
 /** A moderator who may also watch a player's view. */
 const WATCHER: Me = { ...MODERATOR, permissions: (0x4000n | (1n << 39n)).toString(16) };
 /** A moderator who may also mark players, so that their deaths are recorded. */
@@ -301,9 +308,43 @@ describe('the players column', () => {
         const dialog = within(getByRole('dialog', { name: en.moderation.kickDialog.title('Ruby Vex') }));
 
         expect(unseen).toBeNull();
-        expect(offered).toEqual([en.moderation.message, en.moderation.kick]);
+        expect(offered).toEqual([en.moderation.openProfile, en.moderation.message, en.moderation.kick]);
         expect(dialog.getByText(en.moderation.player(3, PLAYERS[0]?.license ?? null))).not.toBeNull();
         expect(getByRole('button', { name: en.moderation.actions(en.online.someone(5)) })).not.toBeNull();
+    });
+
+    it('should ban a player from their row, once their profile is written, and give the ban ID', async () => {
+        const sent: unknown[] = [];
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (input: string, init: RequestInit) => {
+                if (init.method === 'POST' && String(input) === '/api/servers/default/bans') {
+                    sent.push(JSON.parse(String(init.body)));
+                    return Response.json({ code: 'NEW1-2345' });
+                }
+                return Response.json([]);
+            }),
+        );
+        const { getByRole, queryByRole, findByText } = column({ me: BANNER });
+        const confirming = queryByRole('button', { name: en.moderation.actions(en.online.someone(5)) });
+        const opener = getByRole('button', { name: en.moderation.actions('Bastos') });
+        const menu = within(document.getElementById(opener.getAttribute('aria-controls') ?? '')!);
+        fireEvent.click(menu.getByRole('menuitem', { name: en.moderation.openProfile, hidden: true }));
+        fireEvent.click(menu.getByRole('menuitem', { name: en.moderation.ban, hidden: true }));
+        const dialog = within(getByRole('dialog', { name: en.bans.dialog.titlePlayer('Bastos') }));
+        const dropped = dialog.queryByText(en.bans.dialog.online('Bastos'));
+        fireEvent.change(dialog.getByLabelText(en.bans.dialog.reason), { target: { value: 'Aimbot' } });
+        fireEvent.click(
+            dialog.getByRole('button', { name: en.bans.dialog.submit(en.bans.dialog.lengths.day) }),
+        );
+
+        expect(await findByText(en.bans.banned('NEW1-2345'))).not.toBeNull();
+        expect(confirming).toBeNull();
+        expect(navigate).toHaveBeenCalledWith({ to: '/players/$id', params: { id: '9' } });
+        expect(dropped).not.toBeNull();
+        expect(sent).toEqual([
+            { player: 9, identifiers: [], reason: 'Aimbot', minutes: 1440, scope: 'everyServer' },
+        ]);
     });
 
     it('should watch a player from their row, only while the views run and the account may watch', () => {
