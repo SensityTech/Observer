@@ -39,7 +39,7 @@ Restarting in a few minutes, finding or banning a player, and reading why the se
 ### Upgrading from 1.1.1
 
 - The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one.
-- Three migrations of `observer.sqlite3` add the LiveKit settings (`0045`), the restart a single one replaces with the reason given to it (`0046`), and the console kept with a crash (`0047`). The update backs up the state database first (`pre-update`): going back to 1.1.1 means restoring that backup, as the README's "Upgrading" says.
+- Three migrations of `observer.sqlite3` add the LiveKit settings (`0045`), the restart a single one replaces with the reason given to it (`0046`), and the console kept with a crash (`0047`). The state database is backed up before they run (`pre-migration`): going back to 1.1.1 means restoring that backup, as the README's "Upgrading" says.
 - On a server linked to a hub, update its own Observer for the two fixes of the Logs. Updating the hub alone does not bring them.
 - A clothing output format written by hand may render differently, as said above: compare what it gives before the next deployment.
 - No new permission. The integration contract stays at version 11: the events of a single restart and the server's state gained its reason, in `message`, which a resource written before ignores.
