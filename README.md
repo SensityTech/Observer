@@ -541,10 +541,11 @@ happens, or moves, they get `observer:restartSkipped` or `observer:restartResche
 shows nothing in game: [Integrations](#integrations) says how a resource does.
 
 **Reason, for the players** tells them why, on one line, such as a garage update. It goes to your
-resources in the `message` of those events and of `observer:shuttingDown`, for them to show. Type it
-before you press an amount, or once the restart is planned: **Save** then changes the reason and leaves
-the time. The restart keeps it when you move it. The restarts of the schedule carry none; one that
-Observer plans for the memory carries none until someone gives it one.
+resources in the `message` of `observer:restartScheduled`, `observer:restartRescheduled` and
+`observer:shuttingDown`, for them to show. Type it before you press an amount, or once the restart is
+planned: **Save** then changes the reason and leaves the time. The restart keeps it when you move it. The
+restarts of the schedule carry none; one that Observer plans for the memory carries none until someone
+gives it one.
 
 Planning a single restart, and saying why, takes the permission **Start and stop the server**. Moving or
 skipping a restart of the schedule, taking the place of the next one included, takes **Manage the
@@ -1058,7 +1059,8 @@ stay as they were. It asks for your password, applies at the next start of FXSer
 when the file on disk is no longer the one you started from. **See the changes** shows the lines a
 save would change before you save. Ctrl S (⌘ S on a Mac) saves too, here and on every page of the
 Settings, and leaving either with something not saved asks first, whether for another page or another
-server, to sign out or to close the tab.
+server, to sign out or to close the tab. What is typed in a dialog, such as a new role or a ban
+template, goes with it without a question.
 
 Secrets never reach the browser. The values of `sv_licenseKey`, `mysql_connection_string`,
 `rcon_password`, `sv_tebexSecret`, `steam_webApiKey`, a Discord webhook's token and anything else the
@@ -2174,12 +2176,12 @@ contract. With **Send txAdmin's events too**, each ban made while the server run
 
 ## Kicks, announcements and messages
 
-The staff kicks a connected player from the menu beside their name, wherever the panel names them, from
-their profile or from the Live map, with a reason. The server drops them with the **kick message** of the
-settings' Bans and kicks category, which can name the reason and who kicked. A kick keeps no one out: the
-player can connect again at once. **Kick everyone**, in the menu beside Restart and Stop, drops every
-connected player with the same message. It empties the server as a restart does, so it takes **Start and
-stop the server** rather than **Kick players**.
+The staff kicks a connected player, with a reason, from the menu beside their name in the players column,
+on the Players page and in the Logs, from their profile or from the Live map. The server drops them with
+the **kick message** of the settings' Bans and kicks category, which can name the reason and who kicked.
+A kick keeps no one out: the player can connect again at once. **Kick everyone**, in the menu beside
+Restart and Stop, drops every connected player with the same message. It empties the server as a restart
+does, so it takes **Start and stop the server** rather than **Kick players**.
 
 **Send an announcement**, in the same menu, writes to the whole server, and **Message**, where a
 player is kicked from, to one connected player. Observer shows players nothing of either: the bridge
