@@ -3,7 +3,9 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
-## Unreleased
+## 1.2.0
+
+Restarting in a few minutes, finding or banning a player, and reading why the server went down now take a press or two from wherever you are in the panel. On a server linked to a hub, two fixes keep the hub's users out of the log channels given to roles they do not hold, and out of other accounts' saved searches: update that server's own Observer, as they work there and not on the hub. The player views now need a LiveKit server of your own. An Observer on 1.0.0 or later with update checks on is offered this version on the About page; from 1.1.0, it can install by itself at the next scheduled restart.
 
 - **Restart in a few minutes, from every page.** The next restart, in the status bar, now opens a panel: one press restarts FXServer in 5, 10, 15, 30 or 60 minutes instead of at the schedule's next restart, which is skipped and comes back if you cancel. The same panel moves the schedule's next restart by 5 minutes or more, skips it, and says which of two restarts comes first. On a phone it is **Plan a restart…**, in the actions, and the question asked before a restart now offers **In a few minutes…** as well. The Restarts page and its dialog know of it too. Your resources hear of the restart as of any other, at once when it comes inside the warnings, so the players are warned as before. It can carry a reason, typed in the panel, which your resources get with each warning and at the stop, to show the players why; it can be given or changed after the restart is planned, without moving it. Taking the place of the schedule's restart, or keeping both however close they are, takes the permission to manage the schedule. Without it, the next one stays as it is, and the schedule still skips one that would come too soon after the start, as it did until now; the panel now says so.
 - **The same menu wherever a player is named, with a ban in it.** Banning took opening the player's profile or the live map. The players column, the Players page's two lists and the players of the Logs now open the same menu as each other: their profile, a message, their view, the recording of their deaths, a kick, a ban, each for who may do it. The live map and the profile show the same actions as buttons.
@@ -29,16 +31,21 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - The Diagnostics page emptied itself when the panel lost Observer for a moment, and closed the crash being read. It now keeps what it had and says that it may be out of date.
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
 - The clips of a death recording never reached a server that players join by a public address, for the same reason as the views. FiveM now serves the views' page as it serves the pages of older resources, from which the game's browser posts to FXServer's HTTP port, and the clips go there in parts of a megabyte.
+- On Linux, two servers started at the very same instant could have shared the mark by which Observer finds their processes, so that stopping one stopped the other too. It showed in the tests only.
 - On a node, a log channel given to some roles could open to someone who came through the hub and holds none of them: for the Logs page, the lines as they come, the alerts and the exports, Observer read the roles of the node's account that has the same number as theirs at the hub. Broken since 1.0.0. A user of the hub now holds no role of the node, so such a channel stays closed to them; the hub's owner reads it as before, unless the node keeps host code from the hub.
 - On a node, the Logs page's saved searches took someone who came through the hub for the node's account with the same number: they saw that account's own searches, could change and delete them, and saved theirs under its name. Broken since 1.0.0. They now see the searches the node's accounts share, and save none there; what they had saved stays with that account.
 
 ### Upgrading from 1.1.1
 
-The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one. Three migrations of `observer.sqlite3` add the LiveKit settings (`0045`), the restart a single one replaces with the reason given to it (`0046`), and the console kept with a crash (`0047`). The integration contract stays at version 11: the events of a single restart and the server's state gained its reason, in `message`, which a resource written before ignores.
+- The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one.
+- Three migrations of `observer.sqlite3` add the LiveKit settings (`0045`), the restart a single one replaces with the reason given to it (`0046`), and the console kept with a crash (`0047`). The update backs up the state database first (`pre-update`): going back to 1.1.1 means restoring that backup, as the README's "Upgrading" says.
+- On a server linked to a hub, update its own Observer for the two fixes of the Logs. Updating the hub alone does not bring them.
+- A clothing output format written by hand may render differently, as said above: compare what it gives before the next deployment.
+- No new permission. The integration contract stays at version 11: the events of a single restart and the server's state gained its reason, in `message`, which a resource written before ignores.
 
 ### Not verified on a real server
 
-The clips of a death recording over FXServer's HTTP port: no real player has died yet with the views' page served this way. A LiveKit server outside the players' network, behind `wss://`. The reason of a restart in txAdmin's events, `translatedMessage` and `message`, for the resources written for them.
+Of what is new here, only the player views through LiveKit ran on a real server, with one real player. The rest ran against the fake FXServer. Never seen on a real one: a restart planned in a few minutes and its warnings in the game; its reason in txAdmin's events, `translatedMessage` and `message`, for the resources written for them; the console kept with a real crash, and a fatal error at a real start recorded as one; an update of Observer that takes the place of a planned restart; the Logs of a node read through a hub on another host; the clips of a death recording over FXServer's HTTP port, as no real player has died yet with the views' page served this way; and a LiveKit server outside the players' network, behind `wss://`. The console's scrolling was measured in Chromium, not in Firefox nor in Safari.
 
 ## 1.1.1
 
