@@ -8938,6 +8938,8 @@ export const en = {
             unreadable: 'This recording holds no picture the panel can read.',
             browser:
                 'This browser cannot play the recording: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+            insecure:
+                'Browsers play a recording only in a panel reached over HTTPS, or opened on the machine Observer runs on.',
             notYet: 'Their view starts later.',
             empty: 'Their game could not keep its view.',
             pause: 'Pause',

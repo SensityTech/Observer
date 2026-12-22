@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
@@ -50,47 +50,55 @@ const RECORDING: Recording = {
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
+/** The page of `RECORDING`, in a browser without WebCodecs, and what it asked the server for. */
+const open = async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) => {
+            const path = String(input).replace(/^\/api\/servers\/default/, '');
+            asked.push(path);
+            if (path === '/recordings/r1') {
+                return Response.json(RECORDING);
+            }
+            return new Response(record(1, 0, new Uint8Array([1])));
+        }),
+    );
+    const live = new Realtime({
+        ticket: async () => 'ticket',
+        connect: () => ({ send: () => {}, close: () => {} }),
+        refetch: () => {},
+    });
+    render(
+        <I18nProvider>
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <MeContext value={VIEWER}>
+                    <LiveContext value={live}>
+                        <RecordingPage />
+                    </LiveContext>
+                </MeContext>
+            </QueryClientProvider>
+        </I18nProvider>,
+    );
+    await settle();
+    await settle();
+    await settle();
+    await settle();
+    return asked;
+};
+
 describe('RecordingPage', () => {
+    beforeEach(() => {
+        Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    });
+
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
     });
 
     it('should read each view the recording holds once, and no other, as each read is in the audit log', async () => {
-        const asked: string[] = [];
-        vi.stubGlobal(
-            'fetch',
-            vi.fn(async (input: string) => {
-                const path = String(input).replace(/^\/api\/servers\/default/, '');
-                asked.push(path);
-                if (path === '/recordings/r1') {
-                    return Response.json(RECORDING);
-                }
-                return new Response(record(1, 0, new Uint8Array([1])));
-            }),
-        );
-        const live = new Realtime({
-            ticket: async () => 'ticket',
-            connect: () => ({ send: () => {}, close: () => {} }),
-            refetch: () => {},
-        });
-        render(
-            <I18nProvider>
-                <QueryClientProvider
-                    client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-                >
-                    <MeContext value={VIEWER}>
-                        <LiveContext value={live}>
-                            <RecordingPage />
-                        </LiveContext>
-                    </MeContext>
-                </QueryClientProvider>
-            </I18nProvider>,
-        );
-        await settle();
-        await settle();
-        await settle();
-        await settle();
+        const asked = await open();
 
         expect(asked).toEqual(['/recordings/r1', '/recordings/r1/victim']);
         expect(
@@ -98,5 +106,13 @@ describe('RecordingPage', () => {
         ).not.toBeNull();
         expect(screen.queryByRole('button', { name: en.recordings.keep })).toBeNull();
         expect(screen.getByText(en.recordings.player.browser)).not.toBeNull();
+    });
+
+    it('should blame the address, not the browser, when the panel is reached over plain HTTP', async () => {
+        Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
+        await open();
+
+        expect(screen.getByText(en.recordings.player.insecure)).not.toBeNull();
+        expect(screen.queryByText(en.recordings.player.browser)).toBeNull();
     });
 });

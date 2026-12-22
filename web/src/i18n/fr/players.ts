@@ -445,6 +445,8 @@ export const recordings = section('recordings', {
         unreadable: 'Cet enregistrement ne contient aucune image que le panel sait lire.',
         browser:
             'Ce navigateur ne peut pas lire l’enregistrement\u00a0: il n’a pas WebCodecs. Un Chrome, Edge, Firefox ou Safari récent les a.',
+        insecure:
+            'Les navigateurs ne lisent un enregistrement que dans un panel joint en HTTPS, ou ouvert sur la machine où tourne Observer.',
         notYet: 'Sa vue commence plus tard.',
         empty: 'Son jeu n’a pas pu garder sa vue.',
         pause: 'Pause',

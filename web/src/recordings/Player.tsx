@@ -78,7 +78,9 @@ export function RecordingPlayer({ recording }: { recording: Recording }) {
 
     return (
         <section className="card flex flex-col gap-4 p-5 max-md:p-4" aria-busy={loading || undefined}>
-            {!supported && <Notice tone="danger">{words.browser}</Notice>}
+            {!supported && (
+                <Notice tone="danger">{window.isSecureContext ? words.browser : words.insecure}</Notice>
+            )}
             {failed.map((role) => (
                 <Notice key={role} tone="danger">
                     {words.failed[role]} {errorMessage(t, parts[role].part.error)}
