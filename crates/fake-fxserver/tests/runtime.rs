@@ -2311,6 +2311,8 @@ async fn the_server_carries_its_maintenance_name_in_the_list_and_gets_its_own_ba
     observer.supervision.start_server(&observer.owner).await.unwrap();
     let port = observer.state(ServerState::Online).await.port.unwrap();
     let own = listed_names(port);
+    // Read before the rename, or the status would have no name of the server's own to keep.
+    observer.until(|status| status.name.is_some()).await;
     switch(true).await.unwrap();
     eventually("the server kept its own name", || {
         listed_names(port) == maintenance
