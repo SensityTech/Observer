@@ -31,6 +31,7 @@ import { Chip } from '../components/Chip';
 import { Dialog } from '../components/Dialog';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
+import { CrashConsole } from '../diagnostics/CrashConsole';
 import { applyEvent } from '../diagnostics/store';
 import { Code, exceptionWords, exitWords, threadWord } from '../diagnostics/words';
 import { CrashDrops } from '../drops/CrashDrops';
@@ -273,7 +274,7 @@ function CrashesCard({
             {crashes.length === 0 ? (
                 <Empty title={t.diagnostics.crashes.emptyTitle} body={t.diagnostics.crashes.emptyBody} />
             ) : (
-                <div className={table.scroll}>
+                <div className={cn(table.scroll, '@container')}>
                     <table className={table.table}>
                         <caption className="sr-only">{t.diagnostics.crashes.caption}</caption>
                         <thead>
@@ -358,6 +359,8 @@ function CrashRow({
         crash.analysisState === 'noDump' ? t.diagnostics.crashes.noDump : null,
     ].filter((fact) => fact !== null);
     const kept = crash.files.some((file) => file.kept);
+    const lastLines = crash.console && allows(me, Permission.ConsoleView);
+    const detailed = crash.analysis !== null || lastLines;
     const detailsId = `crash-${crash.id}-details`;
     return (
         <>
@@ -389,7 +392,7 @@ function CrashRow({
                 </td>
                 <td className={cn(table.td, 'align-top text-right')}>
                     <div className="flex justify-end gap-1.5 whitespace-nowrap">
-                        {crash.analysis !== null && (
+                        {detailed && (
                             <Button
                                 size="sm"
                                 tone="ghost"
@@ -418,10 +421,14 @@ function CrashRow({
                     </div>
                 </td>
             </tr>
-            {open && crash.analysis !== null && (
-                <tr id={detailsId}>
-                    <td colSpan={5} className={cn(table.td, 'bg-bg-subtle')}>
-                        <CrashDetails crash={crash} />
+            {open && detailed && (
+                <tr id={detailsId} className="[&:last-child>td]:border-b-0">
+                    <td colSpan={5} className="border-b border-line bg-bg-subtle p-0">
+                        {/* As wide as what shows of the table, and in sight while it scrolls. */}
+                        <div className="sticky left-0 flex w-[100cqw] flex-col gap-4 px-5 py-4 text-ink-2 max-md:px-4">
+                            {lastLines && <CrashConsole crash={crash.id} />}
+                            <CrashDetails crash={crash} />
+                        </div>
                     </td>
                 </tr>
             )}
@@ -495,10 +502,10 @@ function CrashDetails({ crash }: { crash: Crash }) {
     const [main, ...rest] = analysis.threads;
     const threads = main === undefined ? [] : [main, ...rest.slice(0, 5)];
     if (analysis.frames.length === 0 && crash.watchdogStack === null && threads.length === 0) {
-        return <p className="py-2 text-meta text-ink-3">{t.diagnostics.crashes.noFrames}</p>;
+        return <p className="text-meta text-ink-3">{t.diagnostics.crashes.noFrames}</p>;
     }
     return (
-        <div className="flex flex-col gap-4 py-2">
+        <>
             {analysis.frames.length > 0 && (
                 <div>
                     <p className="eyebrow mb-1.5">{t.diagnostics.crashes.frames}</p>
@@ -523,50 +530,54 @@ function CrashDetails({ crash }: { crash: Crash }) {
                     {analysis.syscallsReadable === false && (
                         <p className="mb-1.5 text-meta text-ink-3">{t.diagnostics.crashes.syscallsHidden}</p>
                     )}
-                    <table className={cn(table.table, 'max-w-[640px]')}>
-                        <caption className="sr-only">{t.diagnostics.crashes.threadsCaption}</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col" className={table.th}>
-                                    {t.diagnostics.crashes.threadName}
-                                </th>
-                                <th scope="col" className={table.th}>
-                                    {t.diagnostics.crashes.threadState}
-                                </th>
-                                <th scope="col" className={table.th}>
-                                    {t.diagnostics.crashes.threadCpu}
-                                </th>
-                                <th scope="col" className={table.th}>
-                                    {t.diagnostics.crashes.threadCall}
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {threads.map((thread) => (
-                                <tr key={thread.tid}>
-                                    <td className={cn(table.td, table.mono)}>{thread.name}</td>
-                                    <td className={table.td}>{t.diagnostics.threadStates[thread.state]}</td>
-                                    <td className={cn(table.td, 'tabular-nums')}>
-                                        {thread.cpu === null ? '' : format.percent(thread.cpu)}
-                                    </td>
-                                    <td className={table.td}>
-                                        {thread.syscall === null ? (
-                                            ''
-                                        ) : (
-                                            <>
-                                                <Code>{thread.syscall}</Code>
-                                                {thread.syscallGroup !== null &&
-                                                    ` ${t.diagnostics.syscallGroups[thread.syscallGroup]}`}
-                                            </>
-                                        )}
-                                    </td>
+                    <div className="relative overflow-x-auto">
+                        <table className={cn(table.table, 'max-w-[640px]')}>
+                            <caption className="sr-only">{t.diagnostics.crashes.threadsCaption}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col" className={table.th}>
+                                        {t.diagnostics.crashes.threadName}
+                                    </th>
+                                    <th scope="col" className={table.th}>
+                                        {t.diagnostics.crashes.threadState}
+                                    </th>
+                                    <th scope="col" className={table.th}>
+                                        {t.diagnostics.crashes.threadCpu}
+                                    </th>
+                                    <th scope="col" className={table.th}>
+                                        {t.diagnostics.crashes.threadCall}
+                                    </th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                {threads.map((thread) => (
+                                    <tr key={thread.tid}>
+                                        <td className={cn(table.td, table.mono)}>{thread.name}</td>
+                                        <td className={table.td}>
+                                            {t.diagnostics.threadStates[thread.state]}
+                                        </td>
+                                        <td className={cn(table.td, 'tabular-nums')}>
+                                            {thread.cpu === null ? '' : format.percent(thread.cpu)}
+                                        </td>
+                                        <td className={table.td}>
+                                            {thread.syscall === null ? (
+                                                ''
+                                            ) : (
+                                                <>
+                                                    <Code>{thread.syscall}</Code>
+                                                    {thread.syscallGroup !== null &&
+                                                        ` ${t.diagnostics.syscallGroups[thread.syscallGroup]}`}
+                                                </>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             )}
-        </div>
+        </>
     );
 }
 

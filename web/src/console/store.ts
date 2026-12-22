@@ -32,7 +32,7 @@ type StoreOptions = {
     schedule?: (run: () => void) => void;
 };
 
-const toRow = ([seq, at, , kind, actor, text]: ConsoleLine): LineRow => ({
+export const toRow = ([seq, at, , kind, actor, text]: ConsoleLine): LineRow => ({
     type: 'line',
     seq,
     at,

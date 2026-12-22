@@ -23,6 +23,10 @@ signature: string | null, analysisState: AnalysisState, analysis: CrashAnalysis 
  */
 watchdogStack: string | null, files: Array<CrashFile>, 
 /**
+ * The last lines the console showed before it are kept.
+ */
+console: boolean, 
+/**
  * Crashes with the same signature over the last 7 days, this one included.
  */
 group: CrashGroup | null, updatedAt: string, };

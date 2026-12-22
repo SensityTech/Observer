@@ -6,6 +6,7 @@ use std::fs;
 use axum::http::{Method, StatusCode, header};
 use jiff::SignedDuration;
 use observer_domain::diagnostics::{AnalysisState, CrashFile, CrashFileKind, CrashKind};
+use observer_domain::server::{ConsoleLine, LineKind};
 use observer_store::diagnostics::{self, NewCrash};
 use serde_json::json;
 
@@ -55,6 +56,15 @@ impl Server {
                         analysis_state: AnalysisState::Unreadable,
                         watchdog_stack: None,
                         files,
+                        console: vec![ConsoleLine(
+                            1,
+                            at.as_millisecond(),
+                            1,
+                            LineKind::Stderr,
+                            None,
+                            "attempt to index a nil value".to_owned(),
+                            0,
+                        )],
                     },
                 )
             })
@@ -135,6 +145,37 @@ async fn the_alerts_open_to_the_dashboard_and_the_records_to_their_own_permissio
     assert_eq!(snapshot["topic"], "server.diagnostics");
     assert_eq!(snapshot["data"]["crashFolder"]["maxFiles"], 10);
     assert_eq!(snapshot["data"]["processes"], json!([]));
+}
+
+#[tokio::test]
+async fn a_crash_s_console_needs_both_the_diagnostics_and_the_console() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let both = server.member(&owner, "grace", "1002").await;
+    let diagnostician = server.member(&owner, "hopper", DIAGNOSTICS_VIEW).await;
+    let watcher = server.member(&owner, "linus", "2").await;
+    let id = server.crash_with(&[]).await;
+    let route = format!("/api/servers/default/crashes/{id}/console");
+
+    let read = server.call(Method::GET, &route, Some(&both), None).await;
+    let without_console = server.call(Method::GET, &route, Some(&diagnostician), None).await;
+    let without_diagnostics = server.call(Method::GET, &route, Some(&watcher), None).await;
+    let unknown = server
+        .call(
+            Method::GET,
+            &format!("/api/servers/default/crashes/{}/console", id + 1),
+            Some(&both),
+            None,
+        )
+        .await;
+
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    let line = &read.json()["lines"][0];
+    assert_eq!(line[3], "stderr");
+    assert_eq!(line[5], "attempt to index a nil value");
+    assert_eq!(without_console.status, StatusCode::FORBIDDEN);
+    assert_eq!(without_diagnostics.status, StatusCode::FORBIDDEN);
+    assert_eq!(unknown.code(), "crash_not_found");
 }
 
 #[tokio::test]

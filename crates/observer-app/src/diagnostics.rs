@@ -16,9 +16,9 @@ use std::time::Duration;
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::diagnostics::{
-    Alert, AlertCrash, AlertException, AlertKind, AlertList, AnalysisState, Crash, CrashFile, CrashFileKind,
-    CrashFolder, CrashKind, Destination, DiagnosticsEvent, DiagnosticsSnapshot, Listener, ProcessKind,
-    ThreadRun, TreeProcess,
+    Alert, AlertCrash, AlertException, AlertKind, AlertList, AnalysisState, Crash, CrashConsole, CrashFile,
+    CrashFileKind, CrashFolder, CrashKind, Destination, DiagnosticsEvent, DiagnosticsSnapshot, Listener,
+    ProcessKind, ThreadRun, TreeProcess,
 };
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_fxserver::crashes::analysis::{self, Analysis, AnalysisError};
@@ -59,6 +59,8 @@ const WAITING: usize = 1024;
 const PROCESSES_KEPT: (SignedDuration, u32) = (SignedDuration::from_hours(30 * 24), 5_000);
 const DESTINATIONS_KEPT: (SignedDuration, u32) = (SignedDuration::from_hours(7 * 24), 2_000);
 const CRASHES_KEPT: SignedDuration = SignedDuration::from_hours(180 * 24);
+/// As long as the console's own files, and for the crashes the panel lists.
+const CONSOLES_KEPT: (SignedDuration, u32) = (SignedDuration::from_hours(14 * 24), SNAPSHOT_CRASHES);
 
 /// What [`Diagnostics::start`] works with.
 pub struct DiagnosticsSetup {
@@ -228,6 +230,19 @@ impl Diagnostics {
             crash_folder,
         };
         Ok((snapshot, events))
+    }
+
+    /// The last lines the console showed before a crash. One whose lines are not kept, or no longer,
+    /// is `crash_not_found`.
+    pub async fn console(&self, id: i64) -> Result<CrashConsole, Error> {
+        let server = self.server();
+        let lines = self
+            .inner
+            .db
+            .read(move |conn| store::crash_console(conn, &server, id))
+            .await?
+            .ok_or(ErrorCode::CrashNotFound)?;
+        Ok(CrashConsole { lines })
     }
 
     /// Opens one of a crash's files, by the name its record lists, and audits the download. A
@@ -736,6 +751,7 @@ impl Driver {
                     analysis_state: AnalysisState::NoDump,
                     watchdog_stack: None,
                     files,
+                    console: Vec::new(),
                 })
                 .await
             }
@@ -743,6 +759,7 @@ impl Driver {
                 kind,
                 generation,
                 exit,
+                fatal,
                 hang_cause,
                 watchdog_stack,
                 files,
@@ -751,7 +768,7 @@ impl Driver {
                 let (analysis_state, signature) = if crashes::readable(&files).is_some() {
                     (AnalysisState::Pending, None)
                 } else {
-                    crashes::without_dump(&exit)
+                    crashes::without_dump(&exit, fatal.as_deref())
                 };
                 self.record(NewCrash {
                     at: now,
@@ -767,6 +784,7 @@ impl Driver {
                     analysis_state,
                     watchdog_stack,
                     files,
+                    console: self.supervision.last_lines(generation),
                 })
                 .await
             }
@@ -977,7 +995,8 @@ impl Driver {
     }
 
     /// The retention: processes 30 days and 5,000 rows, destinations 7 days and 2,000, crashes
-    /// 180 days. A crash's files follow the dump policy, not this.
+    /// 180 days, their console 14 days and 50 crashes. A crash's files follow the dump policy, not
+    /// this.
     async fn upkeep(&mut self) {
         let now = self.now();
         let server = self.server();
@@ -989,13 +1008,17 @@ impl Driver {
                     store::purge_processes(tx, &server, now - PROCESSES_KEPT.0, PROCESSES_KEPT.1)?,
                     store::purge_connections(tx, &server, now - DESTINATIONS_KEPT.0, DESTINATIONS_KEPT.1)?,
                     store::purge_crashes(tx, &server, now - CRASHES_KEPT)?,
+                    store::purge_crash_consoles(tx, &server, now - CONSOLES_KEPT.0, CONSOLES_KEPT.1)?,
                 ))
             })
             .await;
         match purged {
-            Ok((0, 0, 0)) => {}
-            Ok((processes, destinations, crashes)) => {
-                info!(processes, destinations, crashes, "old diagnostics deleted");
+            Ok((0, 0, 0, 0)) => {}
+            Ok((processes, destinations, crashes, consoles)) => {
+                info!(
+                    processes,
+                    destinations, crashes, consoles, "old diagnostics deleted"
+                );
             }
             Err(error) => warn!(%error, "the diagnostics retention could not be applied"),
         }

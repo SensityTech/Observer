@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::server::HangCause;
+use crate::server::{ConsoleLine, HangCause};
 
 /// What a process FXServer's tree started is. Stored by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -312,10 +312,20 @@ pub struct Crash {
     /// FXServer's watchdog report of the stuck thread's stack, masked.
     pub watchdog_stack: Option<String>,
     pub files: Vec<CrashFile>,
+    /// The last lines the console showed before it are kept.
+    pub console: bool,
     /// Crashes with the same signature over the last 7 days, this one included.
     pub group: Option<CrashGroup>,
     #[ts(as = "String")]
     pub updated_at: Timestamp,
+}
+
+/// `GET /api/servers/{server}/crashes/{id}/console`: the last lines the console showed of the run
+/// a crash or a hang ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct CrashConsole {
+    pub lines: Vec<ConsoleLine>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

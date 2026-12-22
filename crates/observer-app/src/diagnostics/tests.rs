@@ -530,6 +530,37 @@ async fn a_crash_without_a_dump_is_signed_by_how_it_ended() {
 }
 
 #[tokio::test]
+async fn a_crash_keeps_the_last_lines_of_its_run_for_two_weeks() {
+    let mut lab = lab().await;
+    let signal = || Cause::Exited {
+        description: "signal 11".to_owned(),
+    };
+    // Nothing runs in the lab: its console's lines belong to run 0.
+    lab.spawn(0).await;
+    lab.supervision.note(OBSERVER, "the last thing said");
+    lab.exit(0, None, Some(11)).await;
+    lab.crash_state(0, signal()).await;
+    lab.spawn(1).await;
+    lab.exit(1, None, Some(11)).await;
+    lab.crash_state(1, signal()).await;
+
+    let crashes = lab.crashes().await;
+    let (silent, said) = (&crashes[0], &crashes[1]);
+    assert_eq!((silent.console, said.console), (false, true));
+    let kept = lab.diagnostics.console(said.id).await.unwrap();
+    assert_eq!(kept.lines.last().unwrap().5, "the last thing said");
+    let error = lab.diagnostics.console(silent.id).await.unwrap_err();
+    assert!(matches!(error, Error::Refused(refusal) if refusal.code == ErrorCode::CrashNotFound));
+
+    lab.advance(13 * 24 * 60);
+    lab.driver.upkeep().await;
+    assert!(lab.crashes().await[1].console);
+    lab.advance(2 * 24 * 60);
+    lab.driver.upkeep().await;
+    assert!(!lab.crashes().await[1].console);
+}
+
+#[tokio::test]
 async fn a_file_the_dump_policy_removed_stays_listed_as_no_longer_kept() {
     let mut lab = lab().await;
     let dump = lab.data_dir.join("crashes/livedump-1.dmp");

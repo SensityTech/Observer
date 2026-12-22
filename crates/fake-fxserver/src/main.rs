@@ -54,6 +54,7 @@
 //! - `fake_bind_error 1`: report the port as taken, as when it really is;
 //! - `fake_license missing|invalid`: refuse to run for want of a valid licence key, with FXServer's
 //!   own messages;
+//! - `fake_fatal_error <text>`: stop on a fatal error with that text once the cfg has run;
 //! - `fake_fatal_dialog 1`: stay up after a fatal error instead of exiting with code 1, as FXServer
 //!   on Windows does when it shows its `Fatal Error` dialog;
 //! - `fake_crash_dump 1`: on a crash, write a dump into `crashes/` next to the executable and end
@@ -593,6 +594,9 @@ impl Fake {
         }
         self.configured = true;
 
+        if let Some(message) = self.server.convar("fake_fatal_error") {
+            self.fatal(&message);
+        }
         if let Some(address) = self.endpoint.clone() {
             if self.server.flag("fake_bind_error") {
                 self.bind_error(&address);

@@ -24,8 +24,8 @@ import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { completionAt, fill, sharedStart, type Spot, type Suggestion } from '../console/complete';
 import { newer, older, readHistory, remember, START, type Position } from '../console/history';
-import type { Tone } from '../console/sgr';
-import { ConsoleStore, type LineRow, type Row } from '../console/store';
+import { ConsoleRow } from '../console/ConsoleRow';
+import { ConsoleStore, type Row } from '../console/store';
 import { optionId, SHOWN, Suggestions, type Menu } from '../console/Suggestions';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
@@ -46,23 +46,6 @@ const BOTTOM = 6;
 const SUMMARY_EVERY = 15_000;
 /** Phones, where the card is sized to fill the screen under the mobile bar. */
 const PHONE = '(max-width: 760px)';
-
-const TONE = {
-    red: 'text-term-red',
-    green: 'text-term-green',
-    yellow: 'text-term-yellow',
-    blue: 'text-term-blue',
-    magenta: 'text-term-magenta',
-    cyan: 'text-term-cyan',
-    bright: 'text-ink',
-    dim: 'text-term-dim',
-} satisfies Record<Tone, string>;
-
-const pad = (value: number) => String(value).padStart(2, '0');
-const clock = (at: number) => {
-    const date = new Date(at);
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-};
 
 /** What the view holds still: the rows as they were when the reader paused or scrolled up. */
 type Frozen = { rows: readonly Row[]; received: number };
@@ -361,42 +344,6 @@ export function ConsolePage() {
 
             {logsOpen && <LogFilesDialog onClose={() => setLogsOpen(false)} />}
         </>
-    );
-}
-
-/** The spans with where each starts in the line, which keys them. */
-const spans = (row: LineRow) => {
-    let at = 0;
-    return row.spans.map((span) => {
-        const start = at;
-        at += span.text.length;
-        return { span, at: start };
-    });
-};
-
-function ConsoleRow({ row }: { row: LineRow }) {
-    const { t } = useI18n();
-    const tag =
-        row.kind === 'observer' ? (
-            <span className="tag tag-observer">{t.console.observerTag}</span>
-        ) : row.kind === 'command' ? (
-            <span className="tag tag-cmd">{row.actor}</span>
-        ) : row.kind === 'stderr' ? (
-            <span className="tag tag-err">{t.console.stderrTag}</span>
-        ) : null;
-    return (
-        <div className="ln" data-kind={row.kind}>
-            <span className="ln-time">{clock(row.at)}</span>
-            <span className="ln-tag">{tag}</span>
-            <span className="ln-text">
-                {row.kind === 'command' && <span className="ln-prompt">&gt; </span>}
-                {spans(row).map(({ span, at }) => (
-                    <span key={at} className={cn(span.tone && TONE[span.tone], span.bold && 'font-medium')}>
-                        {span.text}
-                    </span>
-                ))}
-            </span>
-        </div>
     );
 }
 

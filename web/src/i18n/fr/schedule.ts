@@ -288,6 +288,12 @@ export const diagnostics = section('diagnostics', {
         removed: 'supprimé',
         details: 'Détails',
         hideDetails: 'Masquer les détails',
+        console: {
+            title: 'Console juste avant',
+            lines: (lines) =>
+                lines === 1 ? 'La dernière ligne' : `Les ${number(lines)}\u00a0dernières lignes`,
+            copy: 'Copier les lignes',
+        },
         frames: 'Parcours de la pile, approximatif sans symboles',
         noFrames: 'Aucune frame n’a été lue.',
         watchdog: 'Pile du watchdog',

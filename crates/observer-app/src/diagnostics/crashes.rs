@@ -13,6 +13,8 @@ use observer_fxserver::supervisor::{Cause, Event, EventKind, State};
 
 /// The most of a watchdog report a record keeps.
 const MAX_STACK: usize = 4096;
+/// The most of a fatal error a signature keeps.
+const MAX_FATAL: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Exit {
@@ -38,6 +40,8 @@ pub(super) enum Outcome {
         kind: CrashKind,
         generation: u32,
         exit: Exit,
+        /// What FXServer said as it gave up.
+        fatal: Option<String>,
         hang_cause: Option<HangCause>,
         watchdog_stack: Option<String>,
         files: Vec<PathBuf>,
@@ -64,7 +68,7 @@ impl Tracker {
             }
             EventKind::WatchdogBark { stack, .. } => {
                 if let Some(pending) = self.pending.get_mut(&generation) {
-                    pending.bark = Some(watchdog_stack(stack));
+                    pending.bark = Some(kept(stack, MAX_STACK));
                 }
             }
             EventKind::Exited {
@@ -137,12 +141,16 @@ impl Tracker {
 
 fn settle(generation: u32, pending: Pending, to: State, cause: &Cause) -> Vec<Outcome> {
     let kind = match (to, cause) {
-        (State::Crashed, Cause::Exited { .. }) => CrashKind::Crash,
+        (State::Crashed, Cause::Exited { .. } | Cause::FatalError { .. }) => CrashKind::Crash,
         (State::Crashed, Cause::Hang { .. }) => CrashKind::Hang,
         _ => return found(pending.dumps),
     };
     let Some(exit) = pending.exit else {
         return found(pending.dumps);
+    };
+    let fatal = match cause {
+        Cause::FatalError { message } => Some(kept(message, MAX_FATAL)),
+        _ => None,
     };
     let mut files = pending.dumps;
     files.extend(pending.snapshot);
@@ -150,6 +158,7 @@ fn settle(generation: u32, pending: Pending, to: State, cause: &Cause) -> Vec<Ou
         kind,
         generation,
         exit,
+        fatal,
         hang_cause: pending.hang_cause,
         watchdog_stack: pending.bark,
         files,
@@ -188,12 +197,12 @@ fn hang_cause(cause: health::HangCause) -> HangCause {
     }
 }
 
-/// A watchdog report as a record keeps it: control sequences out, secrets masked, at most 4 KiB.
-fn watchdog_stack(stack: &str) -> String {
-    let plain = plain(&sanitize(stack));
+/// What FXServer said as a record keeps it: control sequences out, secrets masked, cut at `most` bytes.
+fn kept(said: &str, most: usize) -> String {
+    let plain = plain(&sanitize(said));
     let mut kept = mask(&plain).unwrap_or(plain);
-    if kept.len() > MAX_STACK {
-        let mut end = MAX_STACK;
+    if kept.len() > most {
+        let mut end = most;
         while !kept.is_char_boundary(end) {
             end -= 1;
         }
@@ -240,14 +249,15 @@ pub(super) fn readable(files: &[CrashFile]) -> Option<&CrashFile> {
 
 /// The state and signature of a record with nothing to read: Linux leaves no dump, and a
 /// Windows crash may not either.
-pub(super) fn without_dump(exit: &Exit) -> (AnalysisState, Option<String>) {
-    let signature = match (exit.signal, exit.code) {
-        (Some(signal), _) => Some(match observer_fxserver::exit::signal_name(signal) {
+pub(super) fn without_dump(exit: &Exit, fatal: Option<&str>) -> (AnalysisState, Option<String>) {
+    let signature = match (fatal, exit.signal, exit.code) {
+        (Some(said), ..) => Some(format!("fatal {said}")),
+        (None, Some(signal), _) => Some(match observer_fxserver::exit::signal_name(signal) {
             Some((name, _)) => format!("signal {signal} {name}"),
             None => format!("signal {signal}"),
         }),
-        (None, Some(code)) => Some(format!("exit 0x{code:08X}")),
-        (None, None) => None,
+        (None, None, Some(code)) => Some(format!("exit 0x{code:08X}")),
+        (None, None, None) => None,
     };
     (AnalysisState::NoDump, signature)
 }
@@ -357,6 +367,7 @@ mod tests {
                     description: "exit code 0xFFFFFFFE".to_owned(),
                     expected: false
                 },
+                fatal: None,
                 hang_cause: None,
                 watchdog_stack: None,
                 files: vec![PathBuf::from("a1b2.dmp"), PathBuf::from("a1b2-full.dmp")],
@@ -456,6 +467,44 @@ mod tests {
         );
 
         assert_eq!(outcomes, [Outcome::Found(vec![PathBuf::from("livedump-1.dmp")])]);
+    }
+
+    #[test]
+    fn a_fatal_error_is_a_crash() {
+        let mut tracker = Tracker::default();
+
+        let outcomes = run(
+            &mut tracker,
+            &[
+                spawned(1),
+                exited(1, false),
+                state(
+                    1,
+                    State::Crashed,
+                    Cause::FatalError {
+                        message: "Could not load the citizen data".to_owned(),
+                    },
+                ),
+            ],
+        );
+
+        let [
+            Outcome::Crash {
+                kind: CrashKind::Crash,
+                generation: 1,
+                exit,
+                fatal,
+                ..
+            },
+        ] = &outcomes[..]
+        else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!(
+            without_dump(exit, fatal.as_deref()).1.as_deref(),
+            Some("fatal Could not load the citizen data"),
+            "two fatal errors that end with the same code are two crashes"
+        );
     }
 
     #[test]
@@ -561,11 +610,11 @@ mod tests {
         };
 
         assert_eq!(
-            without_dump(&exit(None, Some(11))),
+            without_dump(&exit(None, Some(11)), None),
             (AnalysisState::NoDump, Some("signal 11 SIGSEGV".to_owned()))
         );
         assert_eq!(
-            without_dump(&exit(Some(0xC000_0005), None)).1.as_deref(),
+            without_dump(&exit(Some(0xC000_0005), None), None).1.as_deref(),
             Some("exit 0xC0000005")
         );
     }

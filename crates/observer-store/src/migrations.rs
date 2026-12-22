@@ -55,6 +55,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0044_recordings.sql")),
     M::up(include_str!("../migrations/0045_livekit.sql")),
     M::up(include_str!("../migrations/0046_one_off_replaces.sql")),
+    M::up(include_str!("../migrations/0047_crash_console.sql")),
 ];
 
 /// The schema version this build migrates to.

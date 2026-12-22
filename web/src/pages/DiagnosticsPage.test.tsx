@@ -244,6 +244,51 @@ describe('DiagnosticsPage', () => {
         live.stop();
     });
 
+    it('should show what the console said just before a crash, and copy it without its colours', async () => {
+        const at = new Date(2026, 9, 29, 15, 2, 6).getTime();
+        const lines = [
+            [41, at, 4, 'command', 'ada', 'restart garage', 0],
+            [42, at + 1000, 4, 'stdout', null, '\u001b[31mattempt to index a nil value\u001b[0m', 0],
+        ];
+        const fetched = vi.fn(async (_url: string) => answer(200, { lines }));
+        const writeText = vi.fn(async () => {});
+        vi.stubGlobal('fetch', fetched);
+        vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+        const words = en.diagnostics.crashes;
+        // No dump of it: the console is all there is to open.
+        const crash = ended(9, null, 11);
+        const { getByRole, findByText, live } = await page(false, { ...SNAPSHOT, crashes: [crash] }, '1002');
+
+        fireEvent.click(getByRole('button', { name: words.details }));
+
+        expect(await findByText('attempt to index a nil value')).not.toBeNull();
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual(['/api/servers/default/crashes/9/console']);
+        expect(getByRole('region', { name: words.console.title })).not.toBeNull();
+        expect(await findByText(words.console.lines(2))).not.toBeNull();
+        fireEvent.click(getByRole('button', { name: words.console.copy }));
+        await settle();
+        expect(writeText).toHaveBeenCalledWith(
+            '15:02:06 > restart garage\n15:02:07 attempt to index a nil value',
+        );
+        live.stop();
+    });
+
+    it('should keep the console of a crash to those who may see the console', async () => {
+        const fetched = vi.fn(async () => answer(403, { code: 'forbidden', params: {} }));
+        vi.stubGlobal('fetch', fetched);
+        const { getByRole, queryByRole, getByText, live } = await page(false, {
+            ...SNAPSHOT,
+            crashes: [CRASH],
+        });
+
+        fireEvent.click(getByRole('button', { name: en.diagnostics.crashes.details }));
+
+        expect(getByText(en.diagnostics.crashes.frames)).not.toBeNull();
+        expect(queryByRole('region', { name: en.diagnostics.crashes.console.title })).toBeNull();
+        expect(fetched).not.toHaveBeenCalled();
+        live.stop();
+    });
+
     it('should say when a crash left no dump, and when its dump gave no frame', async () => {
         const linux = ended(9, null, 11);
         const bare = {

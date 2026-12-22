@@ -337,7 +337,7 @@ pub struct ServerStatus {
     pub stop: Option<StopProgress>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum LineKind {
@@ -360,7 +360,7 @@ pub const LINE_MASKED: u8 = 4;
 /// actor, text, flags]`. `ts` is in milliseconds since the epoch; `actor` names who sent a command
 /// or which part of Observer wrote a note; `text` holds printable characters and SGR colour
 /// sequences only; `flags` is a set of the `LINE_*` bits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ConsoleLine(
     pub u64,

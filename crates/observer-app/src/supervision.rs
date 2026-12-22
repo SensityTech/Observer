@@ -75,6 +75,9 @@ const COMMAND_WINDOW: SignedDuration = SignedDuration::from_secs(10);
 const FOLDER_READS: usize = 3;
 /// The most lines a console snapshot holds, which is what the panel keeps.
 const SNAPSHOT_LINES: usize = 5000;
+/// What a crash keeps of the console before it.
+const LAST_LINES: usize = 200;
+const LAST_BYTES: usize = 64 * 1024;
 /// New lines go out together, at most this often, rather than one message each.
 const BATCH_EVERY: Duration = Duration::from_millis(50);
 const BATCH_LINES: usize = 1000;
@@ -928,6 +931,16 @@ impl Supervision {
             last_batch: None,
         };
         (snapshot, lines)
+    }
+
+    /// The last lines the console showed of a run: 200 at most, and 64 KiB of text.
+    pub(crate) fn last_lines(&self, generation: u32) -> Vec<ConsoleLine> {
+        self.inner
+            .console
+            .last_of(generation, LAST_LINES, LAST_BYTES)
+            .iter()
+            .map(|line| wire(line))
+            .collect()
     }
 
     /// The console log files, newest first.

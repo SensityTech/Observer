@@ -6,7 +6,7 @@ use observer_domain::diagnostics::{
     AnalysisState, Crash, CrashAnalysis, CrashFile, CrashGroup, CrashKind, ParentProcess, ProcessKind,
     Protocol, TreeProcess,
 };
-use observer_domain::server::HangCause;
+use observer_domain::server::{ConsoleLine, HangCause};
 use rusqlite::types::{FromSqlError, Type};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -210,11 +210,14 @@ pub struct NewCrash {
     pub analysis_state: AnalysisState,
     pub watchdog_stack: Option<String>,
     pub files: Vec<CrashFile>,
+    /// The last lines the console showed of the run, none for dumps found.
+    pub console: Vec<ConsoleLine>,
 }
 
 const CRASH_COLUMNS: &str =
     "id, at, kind, run_started, generation, build, exit, exit_code, signal, hang_cause,
-    signature, analysis_state, analysis, watchdog_stack, files, updated_at";
+    signature, analysis_state, analysis, watchdog_stack, files, updated_at,
+    EXISTS (SELECT 1 FROM crash_console WHERE crash_console.crash = crash.id)";
 
 pub fn insert_crash(conn: &Connection, server: &str, crash: &NewCrash) -> Result<i64, StoreError> {
     conn.execute(
@@ -238,7 +241,35 @@ pub fn insert_crash(conn: &Connection, server: &str, crash: &NewCrash) -> Result
             server,
         ],
     )?;
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    if !crash.console.is_empty() {
+        conn.execute(
+            "INSERT INTO crash_console (crash, lines) VALUES (?1, ?2)",
+            params![id, serde_json::to_string(&crash.console).map_err(conversion)?],
+        )?;
+    }
+    Ok(id)
+}
+
+/// The last lines of the console kept with a crash.
+pub fn crash_console(
+    conn: &Connection,
+    server: &str,
+    id: i64,
+) -> Result<Option<Vec<ConsoleLine>>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT lines FROM crash_console JOIN crash ON crash.id = crash_console.crash
+             WHERE crash.id = ?1 AND crash.server_id = ?2",
+            params![id, server],
+            |row| {
+                let lines: String = row.get(0)?;
+                serde_json::from_str(&lines).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(error))
+                })
+            },
+        )
+        .optional()?)
 }
 
 /// Stores what the analysis of a crash's dump found.
@@ -383,6 +414,22 @@ pub fn purge_crashes(conn: &Connection, server: &str, before: Timestamp) -> Resu
     )?)
 }
 
+/// Forgets the console of the crashes before `before`, and of those past the newest `keep`.
+pub fn purge_crash_consoles(
+    conn: &Connection,
+    server: &str,
+    before: Timestamp,
+    keep: u32,
+) -> Result<usize, StoreError> {
+    Ok(conn.execute(
+        "DELETE FROM crash_console
+         WHERE crash IN (SELECT id FROM crash WHERE server_id = ?1)
+             AND crash NOT IN (SELECT id FROM crash WHERE server_id = ?1 AND at >= ?2
+                               ORDER BY at DESC, id DESC LIMIT ?3)",
+        params![server, Utc(before), keep],
+    )?)
+}
+
 fn with_group(
     conn: &Connection,
     server: &str,
@@ -432,6 +479,7 @@ fn read_crash(row: &Row<'_>) -> rusqlite::Result<Crash> {
             .transpose()?,
         watchdog_stack: row.get(13)?,
         files: serde_json::from_str(&files).map_err(json_error(14))?,
+        console: row.get(16)?,
         group: None,
         updated_at: row.get::<_, Utc>(15)?.0,
     })
@@ -548,6 +596,7 @@ fn conversion(error: serde_json::Error) -> rusqlite::Error {
 #[cfg(test)]
 mod tests {
     use observer_domain::diagnostics::{CrashException, CrashFileKind};
+    use observer_domain::server::LineKind;
 
     use super::*;
     use crate::Database;
@@ -688,6 +737,7 @@ mod tests {
                 kind: CrashFileKind::Minidump,
                 kept: true,
             }],
+            console: Vec::new(),
         }
     }
 
@@ -753,6 +803,92 @@ mod tests {
         );
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].id, crash.id);
+    }
+
+    #[tokio::test]
+    async fn a_crash_s_console_is_read_apart_and_goes_with_time_or_with_the_crash() {
+        let (_dir, db) = database().await;
+        let line = |text: &str| {
+            ConsoleLine(
+                7,
+                1_700_000_000_000,
+                4,
+                LineKind::Stdout,
+                None,
+                text.to_owned(),
+                0,
+            )
+        };
+        let last = [
+            line("Started resource garage"),
+            line("\u{1b}[31mattempt to index nil"),
+        ];
+        let kept = last.to_vec();
+        let now = at(60);
+
+        let (crash, read, elsewhere) = db
+            .write(move |tx| {
+                for minutes in 0..4 {
+                    insert_crash(
+                        tx,
+                        "default",
+                        &NewCrash {
+                            console: kept.clone(),
+                            ..crash_at(minutes * 10, "signature")
+                        },
+                    )?;
+                }
+                insert_crash(tx, "test", &crash_at(5, "signature"))?;
+                let id = insert_crash(
+                    tx,
+                    "test",
+                    &NewCrash {
+                        console: kept.clone(),
+                        ..crash_at(0, "x")
+                    },
+                )?;
+                Ok::<_, StoreError>((
+                    crash(tx, "test", id, now)?.unwrap(),
+                    crash_console(tx, "test", id)?,
+                    crash_console(tx, "default", id)?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert!(crash.console);
+        assert_eq!(read.as_deref(), Some(&last[..]));
+        assert_eq!(elsewhere, None, "a crash is read through its own server only");
+
+        let holding = move |conn: &Connection, server: &str| {
+            crashes(conn, server, 10, now).map(|crashes| {
+                crashes
+                    .iter()
+                    .filter(|crash| crash.console)
+                    .map(|crash| crash.at)
+                    .collect::<Vec<_>>()
+            })
+        };
+        let (old, over, other, left) = db
+            .write(move |tx| {
+                let old = (
+                    purge_crash_consoles(tx, "default", at(10), 10)?,
+                    holding(tx, "default")?,
+                );
+                let over = (
+                    purge_crash_consoles(tx, "default", at(0), 1)?,
+                    holding(tx, "default")?,
+                );
+                let other = holding(tx, "test")?;
+                purge_crashes(tx, "test", at(1))?;
+                let left: i64 = tx.query_row("SELECT count(*) FROM crash_console", [], |row| row.get(0))?;
+                Ok::<_, StoreError>((old, over, other, left))
+            })
+            .await
+            .unwrap();
+        assert_eq!(old, (1, vec![at(30), at(20), at(10)]));
+        assert_eq!(over, (2, vec![at(30)]));
+        assert_eq!(other, [at(0)]);
+        assert_eq!(left, 1, "a crash's console goes with it");
     }
 
     #[tokio::test]

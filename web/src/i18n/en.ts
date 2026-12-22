@@ -1859,6 +1859,12 @@ export const en = {
             removed: 'removed',
             details: 'Details',
             hideDetails: 'Hide details',
+            console: {
+                title: 'Console just before',
+                lines: (lines: number) =>
+                    lines === 1 ? 'The last line' : `The last ${formatNumber('en', lines)} lines`,
+                copy: 'Copy the lines',
+            },
             frames: 'Stack scan, approximate without symbols',
             noFrames: 'No frame was read.',
             watchdog: 'Watchdog stack',

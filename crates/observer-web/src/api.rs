@@ -136,8 +136,10 @@ pub(crate) fn routes() -> Vec<Route> {
     let builds = Permission(P::ARTIFACTS_VIEW);
     let manage_builds = Permission(P::ARTIFACTS_MANAGE);
     let change_builds = Reauthenticated(P::ARTIFACTS_MANAGE);
-    // A crash's files hold FXServer's memory: the owner's alone, with the password again.
+    // A crash's files hold FXServer's memory: the owner's alone, with the password again. What the
+    // console showed before it takes the console's permission too.
     let dumps = ReauthenticatedOwner;
+    let crash_console = Permission(P::DIAGNOSTICS_VIEW | P::CONSOLE_VIEW);
     // Names, licences and play time; identifiers and linked accounts need PLAYER_IDENTIFIERS_VIEW
     // too, which the service checks on what is asked. Retentions and erasures are the owner's.
     let players = Permission(P::PLAYERS_VIEW);
@@ -420,8 +422,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/about",                      Session,      about::about),
         route(M::GET,    "/about/licences",             Session,      about::licences),
         route(M::GET,    "/docs/integration",           Session,      docs::integration),
-        route(M::GET,    "/servers/{server}/crashes/{id}/files/{name}", dumps, diagnostics::download_file),
-        route(M::DELETE, "/servers/{server}/crashes/{id}/files",        dumps, diagnostics::delete_files),
+        route(M::GET,    "/servers/{server}/crashes/{id}/console",      crash_console, diagnostics::console),
+        route(M::GET,    "/servers/{server}/crashes/{id}/files/{name}", dumps,         diagnostics::download_file),
+        route(M::DELETE, "/servers/{server}/crashes/{id}/files",        dumps,         diagnostics::delete_files),
         route(M::GET,    "/servers/{server}/players",           players, players::page),
         route(M::GET,    "/servers/{server}/players/online",    players, players::online),
         route(M::GET,    "/servers/{server}/players/community", players, players::community),

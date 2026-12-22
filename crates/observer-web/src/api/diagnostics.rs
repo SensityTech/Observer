@@ -3,12 +3,17 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::Caller;
-use observer_domain::diagnostics::Crash;
+use observer_domain::diagnostics::{Crash, CrashConsole};
 use observer_domain::error::ErrorCode;
 use tokio_util::io::ReaderStream;
 
 use crate::error::Failure;
 use crate::extract::{Id, Params, Server};
+
+/// The last lines the console showed before a crash.
+pub(crate) async fn console(Server(state): Server, Id(id): Id) -> Result<Json<CrashConsole>, Failure> {
+    Ok(Json(state.diagnostics()?.console(id).await?))
+}
 
 /// Streams one of a crash's files, by the name its record lists: never a path.
 pub(crate) async fn download_file(

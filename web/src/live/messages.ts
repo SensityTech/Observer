@@ -1006,6 +1006,7 @@ const isCrash = (value: unknown): value is Crash =>
     orNull(isText)(value.watchdogStack) &&
     Array.isArray(value.files) &&
     value.files.every(isCrashFile) &&
+    isFlag(value.console) &&
     (value.group === null ||
         (isRecord(value.group) && isCount(value.group.count) && isTimestamp(value.group.firstAt))) &&
     isTimestamp(value.updatedAt);

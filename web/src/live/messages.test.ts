@@ -443,6 +443,7 @@ const CRASH = {
     },
     watchdogStack: null,
     files: [{ name: '6c1f0b2e.dmp', bytes: 1_300_000, kind: 'minidump', kept: true }],
+    console: true,
     group: { count: 3, firstAt: '2026-10-27T09:00:00Z' },
     updatedAt: '2026-10-29T14:02:08Z',
 };

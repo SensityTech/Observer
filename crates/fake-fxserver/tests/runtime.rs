@@ -1330,6 +1330,7 @@ async fn a_crash_dump_is_moved_recorded_analysed_and_published() {
     observer.state(ServerState::Online).await;
 
     observer.type_line("fake_crash_dump 1").await;
+    observer.type_line("fake_print the last thing said").await;
     observer.type_line("fake_crash").await;
 
     let analysed = diagnosed(&mut events, |event| match event {
@@ -1337,6 +1338,7 @@ async fn a_crash_dump_is_moved_recorded_analysed_and_published() {
         _ => None,
     })
     .await;
+    let kept = observer.diagnostics.console(analysed.id).await.unwrap().lines;
     let alert = observer
         .alert(|alert| {
             alert
@@ -1361,6 +1363,43 @@ async fn a_crash_dump_is_moved_recorded_analysed_and_published() {
     assert_eq!(details.exception.unwrap().code, "0xC0000005");
     assert_eq!(details.module.as_deref(), Some("citizen-scripting-lua.dll"));
     assert_eq!(details.thread.as_deref(), Some("UV loop: svMain"));
+    assert!(analysed.console);
+    assert!(
+        kept.len() <= 200 && kept.iter().all(|line| line.2 == 1),
+        "{kept:?}"
+    );
+    assert!(
+        kept.iter()
+            .any(|line| line.3 == LineKind::Stdout && line.5.contains("the last thing said")),
+        "{kept:?}"
+    );
+    observer.stop_observer().await;
+}
+
+#[tokio::test]
+async fn a_fatal_error_at_the_start_is_recorded_with_what_the_console_said() {
+    let mut observer = Observer::launched(
+        false,
+        Duration::from_millis(50),
+        &[("fake_fatal_error", "Could not load the citizen data")],
+    )
+    .await;
+    let (_, mut events) = observer.diagnostics.follow().await.unwrap();
+
+    observer.supervision.start_server(&observer.owner).await.unwrap();
+
+    let crash = diagnosed(&mut events, |event| match event {
+        DiagnosticsEvent::Crash { crash } => Some(crash),
+        _ => None,
+    })
+    .await;
+    let kept = observer.diagnostics.console(crash.id).await.unwrap().lines;
+    assert_eq!(crash.kind, CrashKind::Crash);
+    assert!(
+        kept.iter()
+            .any(|line| line.3 == LineKind::Stderr && line.5.contains("Could not load the citizen data")),
+        "{kept:?}"
+    );
     observer.stop_observer().await;
 }
 

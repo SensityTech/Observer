@@ -65,7 +65,8 @@ server events, and your own resources decide what to do with them.
 ### See what happens
 
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
-  FXServer's threads and connections, crash dumps and hangs. The Overview sums up the last day or
+  FXServer's threads and connections, crash dumps and hangs, each crash with the last 200 lines of
+  the console before it. The Overview sums up the last day or
   week: players and newcomers, session length, ping, unexpected drops and the share of crashes,
   kicks and bans by the staff, the share of time online, how long the server ran degraded and why,
   and what got worse.
@@ -831,6 +832,11 @@ data/
 
 While Observer runs, each database also has its `-wal` and `-shm` files. A console log file past 256 MiB
 goes on in `console-<date>.<n>.log`.
+
+The last 200 lines of the console before a crash or a hang, 64 KB at most, are kept with its record in
+`observer.sqlite3`, their secrets masked as everywhere: for 14 days, as the console's own files, and for
+the 50 latest crashes. The Diagnostics page shows them to an account that has both **View diagnostics**
+and **View the console**.
 
 The backups are complete snapshots of the state database:
 

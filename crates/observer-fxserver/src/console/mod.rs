@@ -239,6 +239,28 @@ impl ConsoleHub {
         }
     }
 
+    /// The last lines of a run the ring still holds, oldest first: `lines` at most, and no more
+    /// than `bytes` of text.
+    pub fn last_of(&self, generation: u32, lines: usize, bytes: usize) -> Vec<Arc<ConsoleLine>> {
+        let mut room = bytes;
+        let mut last: Vec<Arc<ConsoleLine>> = self
+            .lock()
+            .lines
+            .iter()
+            .rev()
+            .filter(|line| line.generation == generation)
+            .take(lines)
+            .take_while(|line| {
+                let fits = line.text.len() <= room;
+                room = room.saturating_sub(line.text.len());
+                fits
+            })
+            .cloned()
+            .collect();
+        last.reverse();
+        last
+    }
+
     fn lock(&self) -> MutexGuard<'_, Ring> {
         self.ring.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -380,6 +402,29 @@ mod tests {
         }
 
         assert_eq!(seqs(&hub.subscribe_from(None).backlog), [3, 4, 5]);
+    }
+
+    #[test]
+    fn the_last_lines_of_a_run_are_its_own_and_within_the_text_allowed() {
+        let hub = hub();
+        let say = |generation, text: &str| {
+            hub.push(
+                generation,
+                LineKind::Stdout,
+                None,
+                text.to_owned(),
+                LineFlags::default(),
+            )
+            .seq
+        };
+        say(1, "of the run before");
+        let ran: Vec<u64> = (0..4).map(|index| say(2, &format!("line {index}"))).collect();
+        say(3, "of the next run");
+
+        assert_eq!(seqs(&hub.last_of(2, 200, 1024)), ran);
+        assert_eq!(seqs(&hub.last_of(2, 2, 1024)), ran[2..]);
+        assert_eq!(seqs(&hub.last_of(2, 200, 3 * "line 0".len())), ran[1..]);
+        assert_eq!(hub.last_of(4, 200, 1024), []);
     }
 
     #[test]
