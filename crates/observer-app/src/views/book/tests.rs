@@ -263,6 +263,32 @@ fn a_restart_of_the_server_ends_the_views_of_the_start_before() {
 }
 
 #[test]
+fn a_view_sent_to_the_livekit_server_of_before_gives_way_to_a_new_one() {
+    let now = Instant::now();
+    let mut book = Book::default();
+    let mut first = join(&mut book, 4, "ada", now);
+    let moved = Fresh {
+        publish: Publish {
+            url: "wss://other.example.com".to_owned(),
+            token: "publisher of next".to_owned(),
+        },
+        ..fresh("next")
+    };
+    let second = book
+        .join(player(4), caller("grace"), moved, now, Timestamp::UNIX_EPOCH)
+        .unwrap();
+
+    assert!(drain(&mut first).contains(&PlayerViewMessage::Ended {
+        reason: PlayerViewEnd::LivekitChanged
+    }));
+    assert_eq!(second.room, "next");
+    let asks = book.asks(1, now);
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].publish.url, "wss://other.example.com");
+    assert_eq!(book.take_closing(), ["view4"]);
+}
+
+#[test]
 fn a_server_id_another_player_holds_now_starts_a_view_of_its_own() {
     let now = Instant::now();
     let mut book = Book::default();

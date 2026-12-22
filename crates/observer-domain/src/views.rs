@@ -138,6 +138,8 @@ pub enum PlayerViewEnd {
     NoAnswer,
     /// The owner turned the feature off.
     Off,
+    /// The owner set up another LiveKit server, and someone watched the player again.
+    LivekitChanged,
     /// The viewer's session ended or lost the permission.
     Forbidden,
 }
@@ -153,6 +155,7 @@ impl PlayerViewEnd {
             Self::CaptureFailed => "capture_failed",
             Self::NoAnswer => "no_answer",
             Self::Off => "off",
+            Self::LivekitChanged => "livekit_changed",
             Self::Forbidden => "forbidden",
         }
     }

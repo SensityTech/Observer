@@ -791,6 +791,7 @@ export const audit = section('audit', {
         time_up: 'elle a atteint sa durée maximale',
         unsupported: 'le jeu du joueur ne peut pas envoyer de vidéo',
         capture_failed: 'le jeu du joueur a signalé une erreur',
+        livekit_changed: 'le serveur LiveKit a changé',
         no_answer: 'le jeu du joueur n’a pas répondu',
         off: 'les vues des joueurs ont été coupées',
         forbidden: 'le droit de regarder a été retiré',

@@ -45,6 +45,7 @@ export const views = {
         noAnswer: (name: string) =>
             `${name}'s game said nothing. The view's resource may not have reached it, as it starts with the server, or their game could not reach the LiveKit server.`,
         off: () => 'The owner turned the player views off.',
+        livekitChanged: () => 'The LiveKit server was changed. Watch again to start a new view.',
         forbidden: () => 'Your account may no longer watch players.',
     } satisfies Record<PlayerViewEnd, (name: string) => string>,
     lost: 'The connection to Observer was lost.',

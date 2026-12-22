@@ -7294,6 +7294,7 @@ export const en = {
             time_up: 'it reached its longest length',
             unsupported: "the player's game cannot send video",
             capture_failed: "the player's game reported an error",
+            livekit_changed: 'the LiveKit server was changed',
             no_answer: "the player's game did not answer",
             off: 'player views were turned off',
             forbidden: 'the right to watch was taken away',

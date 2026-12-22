@@ -164,13 +164,16 @@ impl Book {
         now: Instant,
         wall: Timestamp,
     ) -> Result<Joined, ApiError> {
-        // A server id another player holds now: the view of the one before is over.
+        // A server id another player holds now, or a game that sends its view to the LiveKit server
+        // of before, where a new viewer would find nobody: that view is over.
         for view in &mut self.views {
-            if view.player.net_id == player.net_id
-                && view.ended.is_none()
-                && view.player.license != player.license
-            {
+            if view.player.net_id != player.net_id {
+                continue;
+            }
+            if view.player.license != player.license {
                 view.end(PlayerViewEnd::Left);
+            } else if view.publish.url != fresh.publish.url {
+                view.end(PlayerViewEnd::LivekitChanged);
             }
         }
         self.note_closed();

@@ -2370,9 +2370,10 @@ Observer.
 - **Limits.** Three players watched at once, ten members of the staff watching one player, and 30
   minutes for a view, after which the staff watch again for a new one. A view lasts as long as
   someone watches it, and ten seconds more, so that a reload finds it running.
-- **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the
-  feature off, and when the watcher's account loses the permission. Observer asks FXServer for the
-  views four times a second; without an ask for 15 seconds, the resource stops every view.
+- **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the feature
+  off, and when the watcher's account loses the permission. When the LiveKit server changes, a view under
+  way goes on until someone watches that player again, through the new one. Observer asks FXServer for
+  the views four times a second; without an ask for 15 seconds, the resource stops every view.
 - **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
   picture in GTA V only. A LiveKit server, set up as above. In the panel, a browser with WebRTC: a
   recent Chrome, Edge, Firefox or Safari. The feature applies from the next start of FXServer.

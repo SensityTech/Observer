@@ -361,6 +361,8 @@ export const views = section('views', {
         noAnswer: (name) =>
             `Le jeu de ${name} n’a rien dit. La ressource de la vue ne l’a peut-être pas atteint, puisqu’elle démarre avec le serveur, ou son jeu n’a pas pu joindre le serveur LiveKit.`,
         off: () => 'Le propriétaire a désactivé les vues des joueurs.',
+        livekitChanged: () =>
+            'Le serveur LiveKit a changé. Regardez de nouveau pour commencer une autre vue.',
         forbidden: () => 'Votre compte ne peut plus regarder les joueurs.',
     },
     lost: 'La connexion à Observer a été perdue.',
