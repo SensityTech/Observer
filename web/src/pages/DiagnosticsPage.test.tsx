@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DiagnosticsSnapshot } from '../api/generated/DiagnosticsSnapshot';
 import type { StartList } from '../api/generated/StartList';
@@ -21,7 +21,12 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
  * The page for the owner or someone else, the records as the topic says. Neither holds the changes
  * unless `permissions` says so.
  */
-const page = async (isOwner: boolean, snapshot: DiagnosticsSnapshot = SNAPSHOT, permissions?: string) => {
+const page = async (
+    isOwner: boolean,
+    snapshot: DiagnosticsSnapshot = SNAPSHOT,
+    permissions?: string,
+    address = '/diagnostics',
+) => {
     let socket: SocketEvents | undefined;
     const live = new Realtime({
         ticket: async () => 'ticket',
@@ -40,7 +45,7 @@ const page = async (isOwner: boolean, snapshot: DiagnosticsSnapshot = SNAPSHOT, 
                 </>
             ),
         }),
-        history: createMemoryHistory({ initialEntries: ['/diagnostics'] }),
+        history: createMemoryHistory({ initialEntries: [address] }),
     });
     const view = render(
         <I18nProvider>
@@ -69,7 +74,8 @@ const page = async (isOwner: boolean, snapshot: DiagnosticsSnapshot = SNAPSHOT, 
     const say = (message: unknown) => act(() => socket?.message(JSON.stringify(message)));
     say({ type: 'hello', connectionId: 1, contract: 1 });
     say({ type: 'snapshot', topic: 'server.diagnostics', data: snapshot });
-    return { ...view, live, say };
+    const drop = () => act(() => socket?.close(1006));
+    return { ...view, live, say, drop, router };
 };
 
 const crashes = () => {
@@ -117,6 +123,11 @@ describe('DiagnosticsPage', () => {
         };
     });
 
+    beforeEach(() => {
+        // Each navigation scrolls to the top, which jsdom does not implement.
+        vi.stubGlobal('scrollTo', () => {});
+    });
+
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
@@ -157,6 +168,7 @@ describe('DiagnosticsPage', () => {
         expect(getByText('3 in 7 days')).not.toBeNull();
         expect(getAllByText('thread UV loop: svMain · build 35245')).toHaveLength(2);
         fireEvent.click(getAllByRole('button', { name: en.diagnostics.crashes.details })[1]!);
+        await settle();
         expect(getByText(en.diagnostics.crashes.frames)).not.toBeNull();
         expect(getByText('citizen-scripting-lua.dll+0x1a2b3')).not.toBeNull();
         expect(getByText('?+0x7ff6a1b2c3d4')).not.toBeNull();
@@ -282,10 +294,66 @@ describe('DiagnosticsPage', () => {
         });
 
         fireEvent.click(getByRole('button', { name: en.diagnostics.crashes.details }));
+        await settle();
 
         expect(getByText(en.diagnostics.crashes.frames)).not.toBeNull();
         expect(queryByRole('region', { name: en.diagnostics.crashes.console.title })).toBeNull();
         expect(fetched).not.toHaveBeenCalled();
+        live.stop();
+    });
+
+    it('should open the crash its address names and go to its row, and keep the address as crashes are opened', async () => {
+        const words = en.diagnostics.crashes;
+        const { getAllByRole, getByText, queryByText, router, live } = await page(
+            false,
+            SNAPSHOT,
+            undefined,
+            `/diagnostics?crash=${CRASH.id}`,
+        );
+
+        expect(getByText(words.frames)).not.toBeNull();
+        expect(document.activeElement?.id).toBe(`crash-${CRASH.id}`);
+        expect(queryByText(words.notListed)).toBeNull();
+
+        const [other] = getAllByRole('button', { name: words.details });
+        other!.focus();
+        fireEvent.click(other!);
+        await settle();
+        expect(router.state.location.search).toEqual({ crash: HANG.id });
+        // Opened from the page itself: the keyboard stays on the button.
+        expect(document.activeElement).toBe(other);
+
+        fireEvent.click(getAllByRole('button', { name: words.hideDetails })[0]!);
+        await settle();
+        expect(router.state.location.search).toEqual({});
+        live.stop();
+    });
+
+    it('should leave the crash one reads open while the live link is down, and say so', async () => {
+        const { getByRole, getByText, queryByText, say, drop, live } = await page(false, {
+            ...SNAPSHOT,
+            crashes: [CRASH],
+        });
+        fireEvent.click(getByRole('button', { name: en.diagnostics.crashes.details }));
+        await settle();
+        const frames = getByText(en.diagnostics.crashes.frames);
+
+        drop();
+        await settle();
+        expect(getByText(en.diagnostics.outOfDate)).not.toBeNull();
+        expect(getByText(en.diagnostics.crashes.frames)).toBe(frames);
+
+        say({ type: 'hello', connectionId: 2, contract: 1 });
+        say({ type: 'snapshot', topic: 'server.diagnostics', data: { ...SNAPSHOT, crashes: [CRASH] } });
+        expect(queryByText(en.diagnostics.outOfDate)).toBeNull();
+        expect(getByText(en.diagnostics.crashes.frames)).toBe(frames);
+        live.stop();
+    });
+
+    it('should say so when the crash of its address is not one it lists', async () => {
+        const { getByText, live } = await page(false, SNAPSHOT, undefined, '/diagnostics?crash=77');
+
+        expect(getByText(en.diagnostics.crashes.notListed)).not.toBeNull();
         live.stop();
     });
 
@@ -301,6 +369,7 @@ describe('DiagnosticsPage', () => {
 
         expect(getByText(`build 35245 · ${en.diagnostics.crashes.noDump}`)).not.toBeNull();
         fireEvent.click(getAllByRole('button', { name: en.diagnostics.crashes.details })[0]!);
+        await settle();
         expect(getByText(en.diagnostics.crashes.noFrames)).not.toBeNull();
         live.stop();
     });

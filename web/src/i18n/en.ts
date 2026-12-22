@@ -685,6 +685,7 @@ export const en = {
         changes: 'File changes',
         tools: 'Tools',
         cfg: 'server.cfg',
+        serverSetup: 'Server setup',
         backups: 'Backups',
         clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
@@ -1803,6 +1804,8 @@ export const en = {
             "Cfx.re's server list cannot reach the server: players may not find it there, nor connect to it.",
         open: 'Open Diagnostics',
         needsPermission: 'Needs the View diagnostics permission',
+        see: (kind: 'crash' | 'hang', withConsole: boolean) =>
+            withConsole ? `See the ${kind} and the console before it` : `See the ${kind}`,
         listing: {
             show: 'What to check',
             firewall: (port: string | null) =>
@@ -1826,6 +1829,7 @@ export const en = {
         forbidden: 'Your account cannot see the diagnostics.',
         loading: 'Reading the diagnostics',
         unavailable: 'The diagnostics are not known while the live link is down.',
+        outOfDate: 'The live link is down: what follows may be out of date.',
         crashes: {
             title: 'Crashes and hangs',
             meta: (files: string, maxFiles: string, bytes: string, maxBytes: string) =>
@@ -1877,12 +1881,13 @@ export const en = {
             syscallsHidden: 'This host hides the system calls threads wait in (kernel.yama.ptrace_scope).',
             download: (name: string) => `Download ${name}`,
             deleteFiles: 'Delete files…',
-            whatChanged: 'What changed before this run',
+            whatChanged: 'What changed before',
             deleteTitle: 'Delete these files?',
             deleteBody:
                 "Its dumps hold FXServer's memory. They are deleted from the host; the analysis stays.",
             deleteConfirm: 'Delete files',
             deleted: 'Files deleted from the host',
+            notListed: "This crash is not in the list: it is another server's, or too old.",
             emptyTitle: 'No crash or hang recorded',
             emptyBody: 'When FXServer crashes or stops responding, what Observer reads of it shows here.',
         },

@@ -20,8 +20,18 @@ import { Attention } from './Attention';
 
 vi.mock('@tanstack/react-router', async (original) => ({
     ...(await original<typeof import('@tanstack/react-router')>()),
-    Link: ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => (
-        <a href={to} className={className}>
+    Link: ({
+        to,
+        search,
+        className,
+        children,
+    }: {
+        to: string;
+        search?: Record<string, string>;
+        className?: string;
+        children: ReactNode;
+    }) => (
+        <a href={search === undefined ? to : `${to}?${new URLSearchParams(search)}`} className={className}>
             {children}
         </a>
     ),
@@ -82,6 +92,9 @@ const events = () =>
         [...item.querySelectorAll('p')].map((line) => line.textContent),
     );
 
+/** Where each event leads, null for one that leads nowhere. */
+const links = () =>
+    [...document.querySelectorAll('li')].map((item) => item.querySelector('a')?.getAttribute('href') ?? null);
 const STATUS: ServerStatus = {
     state: 'online',
     cause: null,
@@ -160,6 +173,17 @@ describe('Attention', () => {
         expect(crash[0]).toBe(`${en.alerts.crash}Access violation in citizen-scripting-lua.dll`);
         expect(crash[1]).toBe('3rd time in 7 days · thread UV loop: svMain');
         live.stop();
+    });
+
+    it('should lead each crash and each hang to its own record, for an account that may open it', async () => {
+        const allowed = await card([HANG_ALERT, SHELL_ALERT, CRASH_ALERT]);
+        expect(links()).toEqual(['/diagnostics?crash=3', null, '/diagnostics?crash=2']);
+        allowed.live.stop();
+        cleanup();
+
+        const viewer = await card([HANG_ALERT, CRASH_ALERT], '1');
+        expect(links()).toEqual([null, null]);
+        viewer.live.stop();
     });
 
     it('should say how FXServer ended when no dump says more', async () => {

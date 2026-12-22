@@ -12,7 +12,7 @@ import { buildDocs, docIndex } from '../docs/model';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { anchorOf, search as searchSettings } from '../settings/catalog';
-import { navSections, opensEntry } from './nav';
+import { navEntries, opensEntry } from './nav';
 
 /** Results of each kind shown under a query. */
 const MAX_OF_KIND = 8;
@@ -114,16 +114,7 @@ function Palette({ me, onClose }: { me: Me; onClose: () => void }) {
         onClose();
         go();
     };
-    const sections = navSections(t);
-    const pages: Result[] = [
-        ...sections.main,
-        ...sections.people,
-        ...sections.server,
-        ...sections.insights,
-        ...sections.debug,
-        ...sections.maintenance,
-        ...sections.settings,
-    ]
+    const pages: Result[] = navEntries(t)
         .filter((entry) => opensEntry(me, entry))
         .map((entry) => ({
             key: `page ${entry.to}`,

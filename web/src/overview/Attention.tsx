@@ -5,10 +5,8 @@ import {
     EyeOff,
     HardDrive,
     MemoryStick,
-    OctagonX,
     ShieldAlert,
     SquareTerminal,
-    TimerOff,
     TrendingUp,
     Users,
     Zap,
@@ -25,7 +23,8 @@ import { allows, useMe } from '../auth/me';
 import { buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { useAlerts } from '../diagnostics/alerts';
-import { Code, exceptionWords, exitWords, threadWord } from '../diagnostics/words';
+import { crashOf } from '../diagnostics/crash';
+import { Code, crashWords } from '../diagnostics/words';
 import { formatRate, signedPercent } from '../drops/words';
 import type { Messages } from '../i18n/en';
 import { formatClock, formatDay, zoneDate } from '../i18n/format';
@@ -93,7 +92,18 @@ export const useAttention = (period: Period): AttentionItem[] => {
             ? formatClock(locale, instant, zone)
             : formatDay(locale, instant, zone, { weekday: false });
 
-    const items: AttentionItem[] = alerts.map((alert) => ({ ...describe(t, alert), alert }));
+    const diagnostics = allows(me, Permission.DiagnosticsView);
+    const items: AttentionItem[] = alerts.map((alert) => {
+        const crash = crashOf(alert);
+        return {
+            ...describe(t, alert),
+            alert,
+            link:
+                crash === null || !diagnostics
+                    ? null
+                    : { label: words.links.diagnostics, to: '/diagnostics', search: { crash } },
+        };
+    });
 
     const unexpected = summary.data?.tiles.find((tile) => tile.kind === 'unexpected')?.trend ?? null;
     if (unexpected?.verdict === 'rising' && unexpected.now !== null && unexpected.before !== null) {
@@ -387,54 +397,12 @@ const describe = (t: Messages, alert: Alert): AttentionItem => {
             ].filter((fact) => fact !== null),
         };
     }
-    const thread = threadWord(crash.thread);
+    const said = { ...base, ...crashWords(t, alert.kind, crash) };
     if (alert.kind === 'hang') {
-        let sentence: ReactNode = t.alerts.stuck(thread);
-        if (crash.busy) {
-            sentence = t.alerts.busy(thread);
-        } else if (crash.waitingIn !== null) {
-            sentence = (
-                <>
-                    {t.alerts.waitingIn(thread)} <Code>{crash.waitingIn}</Code>
-                </>
-            );
-        } else if (crash.module !== null) {
-            sentence = (
-                <>
-                    {t.alerts.stuckIn(thread)} <Code>{crash.module}</Code>
-                </>
-            );
-        }
-        return {
-            ...base,
-            tone: 'warning',
-            icon: TimerOff,
-            chip: t.alerts.hang,
-            sentence,
-            facts: crash.snapshot ? [t.alerts.snapshot] : [],
-        };
-    }
-    let sentence: ReactNode = t.alerts.crashed;
-    const exit = exitWords(t, crash.exitCode, crash.signal);
-    if (crash.exception !== null) {
-        const words = exceptionWords(t, crash.exception.code, crash.exception.name);
-        sentence =
-            crash.module === null ? (
-                words
-            ) : (
-                <>
-                    {words} {t.alerts.crashedIn} <Code>{crash.module}</Code>
-                </>
-            );
-    } else if (exit !== null) {
-        sentence = t.alerts.exitedWith(exit);
+        return { ...said, facts: crash.snapshot ? [t.alerts.snapshot] : [] };
     }
     return {
-        ...base,
-        tone: 'danger',
-        icon: OctagonX,
-        chip: t.alerts.crash,
-        sentence,
+        ...said,
         facts: [
             crash.groupCount > 1 ? t.alerts.inDays(crash.groupCount) : null,
             crash.thread === null ? null : t.alerts.thread(crash.thread),

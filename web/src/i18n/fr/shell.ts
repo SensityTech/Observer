@@ -73,6 +73,7 @@ export const nav = section('nav', {
     changes: 'Fichiers modifiés',
     tools: 'Outils',
     cfg: 'server.cfg',
+    serverSetup: 'Configuration du serveur',
     backups: 'Sauvegardes',
     clothing: 'Vêtements',
     alertCount: (value) => count(value, { one: 'alerte', other: 'alertes' }),

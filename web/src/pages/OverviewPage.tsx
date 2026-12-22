@@ -6,7 +6,6 @@ import { Suspense, useState, type ComponentProps } from 'react';
 import type { ChartCategory } from '../api/generated/ChartCategory';
 import { Permission } from '../api/generated/Permission';
 import type { Range } from '../api/generated/Range';
-import type { ServerState } from '../api/generated/ServerState';
 import type { ServerStatus } from '../api/generated/ServerStatus';
 import { summaryQuery } from '../api/drops';
 import type { DropsChart as DropsChartCode } from '../drops/DropsChart';
@@ -16,11 +15,12 @@ import { allows, useMe } from '../auth/me';
 import { ChartFailed, ChartPlaceholder } from '../charts/ChartFallback';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Segmented } from '../components/Segmented';
+import { useAlerts } from '../diagnostics/alerts';
+import { crashNow } from '../diagnostics/crash';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
 import { lazyCodeOf } from '../lib/lazyCode';
-import { secondsUntil, useNow } from '../lib/useNow';
 import { LiveMetricsProvider } from '../metrics/live';
 import { ComingUp, Recent } from '../overview/Agenda';
 import { Attention, useAttention } from '../overview/Attention';
@@ -32,7 +32,8 @@ import { ZoneNote } from '../players/words';
 import { useSchedule } from '../schedule/context';
 import { useServerStatus } from '../server/context';
 import { HangAdvice } from '../server/HangAdvice';
-import { STATE_INK, STATE_LED, causeText } from '../server/state';
+import { STATE_INK, STATE_LED, isTroubled } from '../server/state';
+import { CrashLink, RestartIn, whyText } from '../server/Why';
 
 // The chart library is the heaviest part of the panel: it loads after the page has painted.
 const PlayersChart = lazyCodeOf<{ range?: Range }>()(() => import('../charts/PlayersChart'));
@@ -41,12 +42,9 @@ const DropsChart = lazyCodeOf<ComponentProps<typeof DropsChartCode>>()(() =>
     import('../drops/DropsChart').then((module) => ({ default: module.DropsChart })),
 );
 
-/** States that are a problem in themselves, whatever caused them. */
-const TROUBLED: ReadonlySet<ServerState> = new Set(['degraded', 'hung', 'crashed', 'crashLoop']);
-
 /** The server's state needs a notice above the figures: a troubled state, or launch settings to fix. */
 const needsNotice = (status: ServerStatus | null) =>
-    status !== null && (TROUBLED.has(status.state) || status.launch !== 'ready');
+    status !== null && (isTroubled(status.state) || status.launch !== 'ready');
 
 /**
  * The server at a glance over the last day or week: its players, how it held up, what needs a look,
@@ -163,7 +161,7 @@ function Verdict({ period }: { period: Period }) {
     let gloss: string = words.unknown;
     if (status !== null) {
         const things =
-            attention.length + Number(TROUBLED.has(status.state)) + Number(status.launch !== 'ready');
+            attention.length + Number(isTroubled(status.state)) + Number(status.launch !== 'ready');
         if (things > 0) {
             gloss = words.look(things);
         } else if (status.state === 'stopped' || status.state === 'starting' || status.state === 'stopping') {
@@ -180,13 +178,13 @@ function Verdict({ period }: { period: Period }) {
  * restart under way, and what to do about it.
  */
 function StateNotice({ status }: { status: ServerStatus }) {
-    const { t, format } = useI18n();
+    const { t } = useI18n();
     const me = useMe();
-    const now = useNow();
     const link = useLinkState();
     // Only the owner reads the launch settings, and can change the delay a hang names.
     const launchSettings = useQuery({ ...launchQuery, enabled: me.isOwner });
-    const cause = causeText(t, status);
+    const crash = crashNow(useAlerts(), status);
+    const why = whyText(t, status, crash);
 
     const launch =
         status.launch === 'ready'
@@ -214,13 +212,14 @@ function StateNotice({ status }: { status: ServerStatus }) {
                     <span className={cn('font-semibold', STATE_INK[status.state])}>
                         {t.server_state.states[status.state]}.
                     </span>
-                    {cause !== null && <span className="text-ink-3">{cause}</span>}
+                    {why !== null && <span className="text-ink-3">{why}</span>}
                 </output>
                 {status.restartAt !== null && (
-                    <p className="text-small text-ink-3">
-                        {t.server_state.restartIn(format.duration(secondsUntil(status.restartAt, now)))}
+                    <p className="text-small">
+                        <RestartIn at={status.restartAt} />
                     </p>
                 )}
+                {crash !== null && <CrashLink crash={crash} className="self-start" />}
                 {me.isOwner && (
                     <HangAdvice status={status} settings={launchSettings.data?.settings ?? null} />
                 )}

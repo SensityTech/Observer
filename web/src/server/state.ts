@@ -27,6 +27,10 @@ export const STATE_INK = {
     crashLoop: 'text-danger-ink',
 } satisfies Record<ServerState, string>;
 
+/** A problem in itself, whatever caused it. */
+export const isTroubled = (state: ServerState) =>
+    state === 'degraded' || state === 'hung' || state === 'crashed' || state === 'crashLoop';
+
 /** A process runs: it takes commands, and its uptime counts. */
 export const isRunning = (state: ServerState) =>
     state === 'starting' || state === 'online' || state === 'degraded' || state === 'hung';

@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { ArrowRight } from 'lucide-react';
 import { use, useId, type ReactNode } from 'react';
 
 import { backupsQuery, copiesOf } from '../api/backups';
@@ -9,6 +11,8 @@ import { Permission } from '../api/generated/Permission';
 import type { ServerStatus } from '../api/generated/ServerStatus';
 import { useArtifacts } from '../artifacts/context';
 import { allows, MeContext } from '../auth/me';
+import { useAlerts } from '../diagnostics/alerts';
+import { crashAt, crashNow, crashOf } from '../diagnostics/crash';
 import { formatClock, formatDay, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { secondsUntil, useNow } from '../lib/useNow';
@@ -24,8 +28,8 @@ export const DAY = seriesQuery('24h', ['players']);
 /** How many of the day's runs the Recent card lists before the run under way. */
 const EARLIER_RUNS = 3;
 
-/** A line of the cards: when, what, and a note at its end. */
-type Item = { key: string; at: string | number | null; text: string; note?: string };
+/** A line of the cards: when, what, and a note at its end; `crash` is the record its text leads to. */
+type Item = { key: string; at: string | number | null; text: string; note?: string; crash?: number | null };
 
 const time = (at: string | number) => new Date(at).getTime();
 
@@ -81,12 +85,30 @@ function AgendaCard({
                     <p className="text-ui text-ink-3">{empty}</p>
                 ) : (
                     <ul className="flex flex-col gap-2.5">
-                        {items.map(({ key, at, text, note }) => (
+                        {items.map(({ key, at, text, note, crash }) => (
                             <li key={key} className="flex items-baseline gap-3 text-ui">
                                 <span className="min-w-11.5 shrink-0 font-mono text-small whitespace-nowrap text-ink-3">
                                     {at === null ? '' : when(at)}
                                 </span>
-                                <span className="min-w-0 flex-1 text-ink-2">{text}</span>
+                                <span className="min-w-0 flex-1 text-ink-2">
+                                    {crash == null ? (
+                                        text
+                                    ) : (
+                                        <Link
+                                            to="/diagnostics"
+                                            search={{ crash }}
+                                            className="inline-flex items-center gap-1.25 font-medium text-ink underline-offset-2 hover:underline max-md:min-h-11"
+                                        >
+                                            {text}
+                                            <ArrowRight
+                                                size={14}
+                                                strokeWidth={1.5}
+                                                className="shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                        </Link>
+                                    )}
+                                </span>
                                 {note !== undefined && (
                                     <span className="shrink-0 text-small whitespace-nowrap text-ink-3">
                                         {note}
@@ -190,11 +212,19 @@ export function Recent({ causeShown }: { causeShown: boolean }) {
     const plan = useBackups();
     const day = useQuery(DAY);
     const when = useWhen();
+    const listed = useAlerts();
+    const alerts = me !== null && allows(me, Permission.DiagnosticsView) ? listed : [];
 
     const items: Item[] = [];
     const cause = status === null || causeShown ? null : causeText(t, status);
     if (status !== null && cause !== null) {
-        items.push({ key: 'cause', at: status.since, text: cause });
+        const crash = crashNow(alerts, status);
+        items.push({
+            key: 'cause',
+            at: status.since,
+            text: cause,
+            crash: crash === null ? null : crashOf(crash),
+        });
     }
     const started = running(status) ? status.startedAt : null;
     if (started !== null) {
@@ -217,14 +247,16 @@ export function Recent({ causeShown }: { causeShown: boolean }) {
     if (backup !== null) {
         items.push(backupItem(t, backup, format));
     }
-    // The run under way is told above: its own start marker would say it again.
+    // The run under way is told above: its own start marker would say it again. The crash it started
+    // after is another matter, however soon it did.
     const since = started === null ? Infinity : Date.parse(started) / 1000 - 30;
-    const earlier = (day.data?.markers ?? [])
-        .filter((marker) => marker.at < since)
+    const markers = day.data?.markers ?? [];
+    const earlier = markers
+        .filter((marker) => marker.kind === 'crash' || marker.at < since)
         .toSorted((a, b) => b.at - a.at)
         .slice(0, EARLIER_RUNS);
     for (const marker of earlier) {
-        items.push(markerItem(t, marker, format));
+        items.push({ ...markerItem(t, marker, format), crash: crashAt(alerts, markers, marker) });
     }
     const newest = items.toSorted((a, b) => time(b.at ?? 0) - time(a.at ?? 0));
     // What became of the build goes with the start of the run that runs it.

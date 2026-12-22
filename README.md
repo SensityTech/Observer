@@ -481,6 +481,20 @@ detection back on never kills a server that was silent before. A crash is anothe
 FXServer's process exits on its own, Observer restarts it, whatever these settings say, until a crash loop
 stops the retries.
 
+### After a crash
+
+While FXServer is down, stuck or starting again after a failure, the status bar above every page says
+why: what the crash dump tells, such as an access violation in `citizen-scripting-lua.dll`, or how the
+process ended. It counts down to the moment Observer starts FXServer again. **See the crash and the
+console before it** opens the crash on the Diagnostics page: the last 200 lines the console printed, the
+threads, the files it left. On the Overview, **Needs attention** and **Recent** lead there too. The
+address of an open crash can be sent to someone else on the staff.
+
+Each tab of the browser is named after its page and the server, such as `Logs · Los Santos`. From a crash
+until FXServer runs again it reads `Crash · Los Santos`, which shows from another tab.
+
+Opening a crash takes **View diagnostics**, and the lines of the console **View the console** as well.
+
 ### Stops that wait for your resources
 
 Before FXServer quits, Observer raises `observer:shuttingDown` in your resources, waits 5 seconds,

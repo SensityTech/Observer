@@ -18,6 +18,8 @@ import { healthQuery } from '../api/health';
 import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
 import { MeContext } from '../auth/me';
 import { growthQuery, seriesQuery, threadsQuery } from '../api/metrics';
+import { AlertsProvider } from '../diagnostics/alerts';
+import { CRASH_ALERT } from '../diagnostics/fixtures';
 import { en } from '../i18n/english';
 import { formatClock, formatDay, zoneDate } from '../i18n/format';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -215,6 +217,7 @@ const page = async (
         me = null,
         measures = true,
         backups = null,
+        lastDay = day(),
     }: {
         growth?: RunGrowth | null;
         started?: number | null;
@@ -224,6 +227,7 @@ const page = async (
         /** Statistics' measures beside the page, as the tiles and cards it no longer holds read. */
         measures?: boolean;
         backups?: BackupsView | null;
+        lastDay?: MetricsSeries;
     } = {},
 ) => {
     const client = new QueryClient({
@@ -232,7 +236,7 @@ const page = async (
     client.setQueryData(healthQuery.queryKey, { status: 'ok', version: '0.1.0' });
     client.setQueryData(seriesQuery('1h', TILE_SERIES).queryKey, lastHour);
     client.setQueryData(seriesQuery('1h', ['treeStarted']).queryKey, startedHour(started));
-    client.setQueryData(DAY.queryKey, day());
+    client.setQueryData(DAY.queryKey, lastDay);
     if (backups !== null) {
         client.setQueryData(backupsQuery.queryKey, backups);
     }
@@ -267,7 +271,9 @@ const page = async (
                     ) : (
                         <MeContext value={me}>
                             <ServerStatusProvider>
-                                <OverviewPage />
+                                <AlertsProvider>
+                                    <OverviewPage />
+                                </AlertsProvider>
                             </ServerStatusProvider>
                         </MeContext>
                     )}
@@ -979,6 +985,53 @@ describe('OverviewPage', () => {
         expect(recent.getByText(en.overview.recent.crash)).not.toBeNull();
         expect(recent.getByText(en.overview.recent.backOnline('45 s'))).not.toBeNull();
         live.stop();
+    });
+
+    it('should lead from a crash to its record, in Recent and in the state card, however soon the server came back', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+        );
+        const at = Math.floor(Date.now() / 1000) - 300;
+        const crashed = new Date(at * 1000 + 400).toISOString();
+        const alert = { ...CRASH_ALERT, at: crashed, lastAt: crashed };
+        const { say, live, getByRole, queryByText } = await page(hour(), {
+            me: { ...OWNER, permissions: '1fff' },
+            measures: false,
+            lastDay: { ...day(), markers: [{ at, kind: 'crash', backOnlineAt: at + 20 }] },
+        });
+        say({ type: 'snapshot', topic: 'server.alerts', data: { alerts: [alert], since: crashed } });
+        const record = '/diagnostics?crash=2';
+
+        say({
+            type: 'snapshot',
+            topic: 'server.status',
+            data: {
+                ...ONLINE,
+                state: 'crashed',
+                cause: { kind: 'exited', description: 'exit code 0xC0000005' },
+                since: crashed,
+                startedAt: null,
+                restartAt: new Date(Date.now() + 15_900).toISOString(),
+            } satisfies ServerStatus,
+        });
+        expect(getByRole('link', { name: en.alerts.see('crash', true) }).getAttribute('href')).toBe(record);
+        expect(queryByText(en.server_state.restartIn('15 s'))).not.toBeNull();
+        // Its dump says more than how the process ended.
+        expect(queryByText(en.server_state.exited('exit code 0xC0000005'))).toBeNull();
+
+        // Up again half a second later.
+        say({
+            type: 'event',
+            topic: 'server.status',
+            data: { ...ONLINE, startedAt: new Date(at * 1000 + 900).toISOString() },
+        });
+        const recent = card(en.overview.recent.title);
+        expect(recent.getByRole('link', { name: en.overview.recent.crash }).getAttribute('href')).toBe(
+            record,
+        );
+        live.stop();
+        vi.unstubAllGlobals();
     });
 
     it('should say everything is fine, or count what needs a look, in the title', async () => {

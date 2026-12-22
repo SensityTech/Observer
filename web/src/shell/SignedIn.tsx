@@ -11,6 +11,7 @@ import { ScheduleProvider } from '../schedule/context';
 import { ServerStatusProvider } from '../server/context';
 import { placeKey, useCurrentPlace } from '../servers/current';
 import { NodesFeed } from '../servers/NodesFeed';
+import { TabTitle } from './TabTitle';
 
 /**
  * What every signed-in screen stands on, the panel's shell or a full-screen flow: the account, the
@@ -42,6 +43,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
                             <AlertsProvider>
                                 <AdmissionProvider>
                                     <Notifier />
+                                    <TabTitle />
                                     <LogAlertsProvider>{children}</LogAlertsProvider>
                                 </AdmissionProvider>
                             </AlertsProvider>

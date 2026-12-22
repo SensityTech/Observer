@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
     Cpu,
     Download,
@@ -32,6 +32,7 @@ import { Dialog } from '../components/Dialog';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { CrashConsole } from '../diagnostics/CrashConsole';
+import { parseDiagnosticsSearch } from '../diagnostics/search';
 import { applyEvent } from '../diagnostics/store';
 import { Code, exceptionWords, exitWords, threadWord } from '../diagnostics/words';
 import { CrashDrops } from '../drops/CrashDrops';
@@ -56,14 +57,17 @@ export function DiagnosticsPage() {
     const link = useLinkState();
     const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot | null>(null);
     const [refused, setRefused] = useState(false);
+    // While the link is down the page keeps what it had, so that the crash one reads stays open.
+    const [stale, setStale] = useState(false);
     useTopic('server.diagnostics', {
         snapshot: (data) => {
             setSnapshot(data);
             setRefused(false);
+            setStale(false);
         },
         event: (event) => setSnapshot((current) => (current === null ? null : applyEvent(current, event))),
         refused: () => setRefused(true),
-        cleared: () => setSnapshot(null),
+        cleared: () => setStale(true),
     });
     const updated = (crash: Crash) =>
         setSnapshot((current) => (current === null ? null : applyEvent(current, { kind: 'crash', crash })));
@@ -85,6 +89,7 @@ export function DiagnosticsPage() {
     } else {
         body = (
             <>
+                {stale && <Notice tone="warning">{t.diagnostics.outOfDate}</Notice>}
                 <CrashesCard crashes={snapshot.crashes} folder={snapshot.crashFolder} onUpdated={updated} />
                 <ProcessesCard processes={snapshot.processes} />
                 <ConnectionsCard destinations={snapshot.destinations} listeners={snapshot.listeners} />
@@ -226,6 +231,41 @@ const startOf = (crash: Crash, starts: SnapshotSummary[]) => {
 const CRASH_TONE = { crash: 'danger', hang: 'warning', found: 'neutral' } as const;
 const CRASH_ICON = { crash: OctagonX, hang: TriangleAlert, found: undefined } as const;
 
+const rowId = (crash: number) => `crash-${crash}`;
+
+/**
+ * The crash whose details are open, which the address names: a link opens it, and the page then
+ * goes to its row. Opened from its own button, the page and the focus stay where they are.
+ */
+const useOpenCrash = (crashes: Crash[]) => {
+    const open = parseDiagnosticsSearch(useSearch({ strict: false })).crash ?? null;
+    const navigate = useNavigate();
+    const shown = useRef<number | null>(null);
+    const listed = crashes.some((crash) => crash.id === open);
+
+    useEffect(() => {
+        if (open === null || !listed) {
+            shown.current = null;
+        } else if (open !== shown.current) {
+            shown.current = open;
+            const row = document.getElementById(rowId(open));
+            row?.scrollIntoView?.({ block: 'center' });
+            row?.focus({ preventScroll: true });
+        }
+    }, [open, listed]);
+
+    const toggle = (crash: number) => {
+        shown.current = crash;
+        void navigate({
+            to: '/diagnostics',
+            search: open === crash ? {} : { crash },
+            replace: true,
+            resetScroll: false,
+        });
+    };
+    return { open, missing: open !== null && !listed, toggle };
+};
+
 function CrashesCard({
     crashes,
     folder,
@@ -240,7 +280,7 @@ function CrashesCard({
     const changes = allows(me, Permission.ChangesView);
     // The newest starts are the ones recent crashes ended; an older crash opens the latest two.
     const starts = useQuery({ ...startsQuery, enabled: changes });
-    const [open, setOpen] = useState<number | null>(null);
+    const { open, missing, toggle } = useOpenCrash(crashes);
     const [deleting, setDeleting] = useState<Crash | null>(null);
     const asked = new Set(
         crashes
@@ -269,6 +309,11 @@ function CrashesCard({
                     <Notice ref={notice} tabIndex={-1} tone="success">
                         {t.diagnostics.crashes.deleted}
                     </Notice>
+                </div>
+            )}
+            {missing && (
+                <div className="px-5 pt-4 pb-1 max-md:px-4">
+                    <Notice>{t.diagnostics.crashes.notListed}</Notice>
                 </div>
             )}
             {crashes.length === 0 ? (
@@ -305,7 +350,7 @@ function CrashesCard({
                                     start={startOf(crash, starts.data?.starts ?? [])}
                                     dropsAsked={asked.has(crash.id)}
                                     open={open === crash.id}
-                                    onToggle={() => setOpen(open === crash.id ? null : crash.id)}
+                                    onToggle={() => toggle(crash.id)}
                                     onDelete={() => setDeleting(crash)}
                                 />
                             ))}
@@ -361,14 +406,18 @@ function CrashRow({
     const kept = crash.files.some((file) => file.kept);
     const lastLines = crash.console && allows(me, Permission.ConsoleView);
     const detailed = crash.analysis !== null || lastLines;
-    const detailsId = `crash-${crash.id}-details`;
+    const detailsId = `${rowId(crash.id)}-details`;
     return (
         <>
-            <tr className={table.row}>
+            <tr
+                id={rowId(crash.id)}
+                tabIndex={-1}
+                className={cn(table.row, 'outline-none', open && 'bg-surface-3')}
+            >
                 <td className={cn(table.td, table.mono, 'align-top')}>
                     <time dateTime={crash.at}>{format.timestamp(crash.at, { seconds: false })}</time>
                 </td>
-                <td className={cn(table.td, 'min-w-64 align-top')}>
+                <td className={cn(table.td, 'min-w-56 align-top')}>
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ink">
                         <Chip tone={CRASH_TONE[crash.kind]} icon={CRASH_ICON[crash.kind]}>
                             {t.diagnostics.crashes.kinds[crash.kind]}
@@ -390,8 +439,8 @@ function CrashRow({
                         ))}
                     </ul>
                 </td>
-                <td className={cn(table.td, 'align-top text-right')}>
-                    <div className="flex justify-end gap-1.5 whitespace-nowrap">
+                <td className={cn(table.td, 'align-top')}>
+                    <div className="flex flex-col items-end gap-0.5 whitespace-nowrap">
                         {detailed && (
                             <Button
                                 size="sm"

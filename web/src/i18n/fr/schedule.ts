@@ -231,6 +231,10 @@ export const alerts = section('alerts', {
         'La liste des serveurs de Cfx.re n’atteint pas le serveur : les joueurs risquent de ne pas l’y trouver, ni de s’y connecter.',
     open: 'Ouvrir les diagnostics',
     needsPermission: 'Demande la permission Voir les diagnostics',
+    see: (kind, withConsole) => {
+        const what = kind === 'hang' ? 'le blocage' : 'le crash';
+        return withConsole ? `Voir ${what} et la console juste avant` : `Voir ${what}`;
+    },
     listing: {
         show: 'Que vérifier',
         firewall: (port) =>
@@ -255,6 +259,7 @@ export const diagnostics = section('diagnostics', {
     forbidden: 'Votre compte ne peut pas voir les diagnostics.',
     loading: 'Lecture des diagnostics',
     unavailable: 'Les diagnostics ne sont pas connus tant que le lien en direct est coupé.',
+    outOfDate: 'Le lien en direct est coupé\u00a0: ce qui suit peut être périmé.',
     crashes: {
         title: 'Crashs et blocages',
         meta: (files, maxFiles, bytes, maxBytes) =>
@@ -307,12 +312,14 @@ export const diagnostics = section('diagnostics', {
             'Cet hôte masque les appels système où attendent les threads (kernel.yama.ptrace_scope).',
         download: (name) => `Télécharger ${name}`,
         deleteFiles: 'Supprimer les fichiers…',
-        whatChanged: 'Ce qui a changé avant ce passage',
+        whatChanged: 'Ce qui a changé avant',
         deleteTitle: 'Supprimer ces fichiers\u202f?',
         deleteBody:
             'Ses dumps contiennent la mémoire de FXServer. Ils sont supprimés de l’hôte\u202f; l’analyse reste.',
         deleteConfirm: 'Supprimer les fichiers',
         deleted: 'Fichiers supprimés de l’hôte',
+        notListed:
+            'Ce crash n’est pas dans la liste\u00a0: il vient d’un autre serveur, ou il est trop ancien.',
         emptyTitle: 'Aucun crash ni blocage enregistré',
         emptyBody: 'Quand FXServer plante ou ne répond plus, ce qu’Observer en lit apparaît ici.',
     },

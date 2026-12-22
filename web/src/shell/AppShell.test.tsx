@@ -14,8 +14,10 @@ import { meQuery } from '../api/auth';
 import { onlineQuery } from '../api/players';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
+import type { ServerStatus } from '../api/generated/ServerStatus';
 import { ARTIFACTS } from '../artifacts/fixtures';
 import { formatPermissions } from '../auth/permissions';
+import { CRASH_ALERT } from '../diagnostics/fixtures';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
@@ -33,13 +35,31 @@ const OWNER: Me = {
     discord: false,
 };
 
+const STATUS: ServerStatus = {
+    state: 'online',
+    cause: { kind: 'ready' },
+    since: '2026-10-29T10:01:00Z',
+    startedAt: '2026-10-29T10:00:00Z',
+    generation: 4,
+    problems: [],
+    build: 35245,
+    players: null,
+    restartAt: null,
+    launch: 'ready',
+    name: 'Los Santos',
+    port: 30120,
+    start: null,
+    stopHolders: [],
+    stop: null,
+};
+
 const rect = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
 
 /**
  * The signed-in shell around an Overview that stands in by its heading. Its socket says what `say`
  * is given, and nothing else.
  */
-const shell = (me: Me = OWNER) => {
+const shell = (me: Me = OWNER, path = '/') => {
     let socket: SocketEvents | undefined;
     const root = createRootRoute({ component: AppShell });
     const overview = createRoute({
@@ -47,9 +67,14 @@ const shell = (me: Me = OWNER) => {
         path: '/',
         component: () => <h1>Overview</h1>,
     });
+    const logs = createRoute({
+        getParentRoute: () => root,
+        path: '/logs',
+        component: () => <h1>Logs</h1>,
+    });
     const router = createRouter({
-        routeTree: root.addChildren([overview]),
-        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: root.addChildren([overview, logs]),
+        history: createMemoryHistory({ initialEntries: [path] }),
     });
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     client.setQueryData(meQuery.queryKey, me);
@@ -195,6 +220,55 @@ describe('AppShell', () => {
         expect(before).toBeNull();
         expect(counted).not.toBeNull();
         expect(entry.queryByText(en.nav.waitingCount(3))).toBeNull();
+    });
+
+    it('should say on every page why the server is down, when it starts again, and lead to the crash', async () => {
+        const { findByRole, getByRole, queryByRole, say } = shell({ ...OWNER, permissions: '1fff' }, '/logs');
+        await findByRole('heading', { name: 'Logs' });
+        const bar = within(getByRole('banner'));
+        const see = { name: en.alerts.see('crash', true) };
+
+        say({ type: 'hello', connectionId: 1, contract: 1 });
+        say({ type: 'snapshot', topic: 'server.status', data: STATUS });
+        const running = document.title;
+        const quiet = queryByRole('link', see);
+
+        // The state comes before the record of the crash, which says more.
+        const down = {
+            ...STATUS,
+            state: 'crashed',
+            cause: { kind: 'exited', description: 'exit code 0xC0000005' },
+            since: CRASH_ALERT.at,
+            startedAt: null,
+            restartAt: new Date(Date.now() + 15_900).toISOString(),
+        } satisfies ServerStatus;
+        say({ type: 'event', topic: 'server.status', data: down });
+        bar.getByText(en.server_state.exited('exit code 0xC0000005'));
+        bar.getByText(en.server_state.restartIn('15 s'));
+        say({
+            type: 'snapshot',
+            topic: 'server.alerts',
+            data: { alerts: [CRASH_ALERT], since: '2026-10-28T14:20:00Z' },
+        });
+        expect(bar.getByText('citizen-scripting-lua.dll')).not.toBeNull();
+        expect(getByRole('link', see).getAttribute('href')).toBe('/diagnostics?crash=2');
+        const crashed = document.title;
+
+        const again = { ...down, state: 'starting', cause: { kind: 'recovery' }, restartAt: null } as const;
+        say({ type: 'event', topic: 'server.status', data: again });
+        expect(getByRole('link', see)).not.toBeNull();
+        expect(document.title).toBe(crashed);
+
+        say({ type: 'event', topic: 'server.status', data: STATUS });
+        expect(queryByRole('link', see)).toBeNull();
+        expect([running, crashed, document.title]).toEqual([
+            `${en.nav.logs} · Los Santos`,
+            `${en.alerts.crash} · Los Santos`,
+            `${en.nav.logs} · Los Santos`,
+        ]);
+        expect(quiet).toBeNull();
+        cleanup();
+        expect(document.title).toBe(en.app.name);
     });
 
     it("should scroll the rail to the current page's entry when a short window hides it", async () => {

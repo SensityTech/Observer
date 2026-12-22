@@ -148,7 +148,10 @@ export function StatusDetails({ planner = false }: { planner?: boolean }) {
     );
 }
 
-/** When FXServer restarts next, in the schedule's zone: the time alone today there, with its day otherwise. */
+/**
+ * When FXServer restarts next, after a failure or on schedule, in the schedule's zone: the time
+ * alone today there, with its day otherwise.
+ */
 function NextRestartCell({
     schedule,
     status,
@@ -163,18 +166,18 @@ function NextRestartCell({
 }) {
     const { t, format } = useI18n();
     const { moment } = useZoned(schedule?.zone ?? 'UTC');
-    const next = schedule?.next ?? null;
     const running = status !== null && isRunning(status.state);
+    const next = status?.restartAt ?? (running ? schedule?.next?.at : null) ?? null;
     let value;
     if (schedule === null) {
         value = <span className="font-normal text-ink-3">{t.status.unknown}</span>;
-    } else if (next === null || !running) {
+    } else if (next === null) {
         value = <span className="font-normal text-ink-3">{t.status.none}</span>;
     } else {
-        const left = format.duration(secondsUntil(next.at, now));
+        const left = format.duration(secondsUntil(next, now));
         value = (
             <>
-                <span className="font-mono text-[12.5px]">{moment(next.at, now)}</span>
+                <span className="font-mono text-[12.5px]">{moment(next, now)}</span>
                 <span className="font-normal text-ink-3"> · {t.status.inTime(left)}</span>
             </>
         );

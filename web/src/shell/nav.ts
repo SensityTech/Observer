@@ -209,3 +209,21 @@ export const navSections = (t: Messages) => ({
         { to: '/settings', label: t.nav.settings, icon: Settings, access: 'everyone', nested: true },
     ] satisfies NavEntry[],
 });
+
+/** Every page the rail lists, in its order. */
+export const navEntries = (t: Messages): NavEntry[] => Object.values(navSections(t)).flat();
+
+/** What the page at `path` goes by: its entry's name, or its own when the rail does not lead there. */
+export const pageName = (t: Messages, path: string): string | undefined => {
+    const apart: Partial<Record<string, string>> = {
+        '/about': t.account.about,
+        '/server/setup': t.nav.serverSetup,
+    };
+    return entryOf(navEntries(t), path)?.label ?? apart[path];
+};
+
+/** The entry of the page at `path`, which may be one under it, as a player's profile is under the players. */
+export const entryOf = (entries: readonly NavEntry[], path: string) =>
+    entries
+        .filter(({ to }) => path === to || (to !== '/' && path.startsWith(`${to}/`)))
+        .toSorted((a, b) => b.to.length - a.to.length)[0];

@@ -20,6 +20,7 @@ import { ReauthDialog } from './auth/ReauthDialog';
 import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
 import { clothingSearch } from './clothing/search';
+import { parseDiagnosticsSearch, type DiagnosticsSearch } from './diagnostics/search';
 import { parseDropsSearch, type DropsSearch } from './drops/search';
 import { parseEntitiesSearch, type EntitiesSearch } from './entities/search';
 import { parseLogsSearch, type LogsSearch } from './logs/search';
@@ -404,6 +405,7 @@ const artifactsRoute = createRoute({
 const diagnosticsRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/diagnostics',
+    validateSearch: (search: Record<string, unknown>): DiagnosticsSearch => parseDiagnosticsSearch(search),
     component: () => (
         <RequirePermission name="DiagnosticsView">
             <DiagnosticsPage />

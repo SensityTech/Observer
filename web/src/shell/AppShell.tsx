@@ -22,6 +22,7 @@ import { MaintenanceBanner } from './Maintenance';
 import { OnlineButton, OnlineColumn } from './OnlineColumn';
 import { ServerControls } from './ServerControls';
 import { SignedIn } from './SignedIn';
+import { StateWhy } from './StateWhy';
 import { StatusBar } from './StatusBar';
 import { UpdatePrompt } from '../updates/UpdatePrompt';
 import { UpdateSignal } from '../updates/UpdateSignal';
@@ -142,6 +143,7 @@ export function AppShell() {
                         <div className="status-card">
                             <StatusBar />
                             <ServerControls />
+                            <StateWhy />
                         </div>
                         <NodeBanner />
                         <MaintenanceBanner />
