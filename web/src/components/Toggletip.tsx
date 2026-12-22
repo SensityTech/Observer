@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from 'react-dom';
 
 import { cn } from '../lib/cn';
+import { watchDrift } from './drift';
 
 /** How long the tip waits once the pointer left, so that it can cross the gap into the tip. */
 const LEAVE_DELAY = 150;
@@ -102,17 +103,14 @@ export function Toggletip({
                 setOpen(null);
             }
         };
-        // A fixed tip would drift away from its trigger: it closes instead.
-        const drift = () => setOpen(null);
         window.addEventListener('keydown', escape);
         window.addEventListener('pointerdown', elsewhere);
-        window.addEventListener('scroll', drift, true);
-        window.addEventListener('resize', drift);
+        const unwatch =
+            trigger.current === null ? undefined : watchDrift(trigger.current, () => setOpen(null));
         return () => {
             window.removeEventListener('keydown', escape);
             window.removeEventListener('pointerdown', elsewhere);
-            window.removeEventListener('scroll', drift, true);
-            window.removeEventListener('resize', drift);
+            unwatch?.();
         };
     }, [open]);
 

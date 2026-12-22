@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 
 import { cn } from '../lib/cn';
+import { watchDrift } from './drift';
 
 export type MenuItem = {
     label: string;
@@ -39,8 +40,8 @@ export function Menu({ label, buttonClassName, children, items, placement, heade
         if (popover === null) {
             return;
         }
-        const close = () => popover.hidePopover();
         const viewport = document.documentElement;
+        let unwatch = () => {};
         // Placed before it shows, so it never paints a frame at the browser's default spot.
         const place = (event: Event) => {
             const anchor = button.current;
@@ -61,35 +62,27 @@ export function Menu({ label, buttonClassName, children, items, placement, heade
             if (!(event instanceof ToggleEvent)) {
                 return;
             }
-            if (event.newState === 'open') {
-                const anchor = button.current;
-                const shown = popover.getBoundingClientRect();
-                if (
-                    placement === 'below-end' &&
-                    anchor !== null &&
-                    shown.bottom > viewport.clientHeight - GAP
-                ) {
-                    const box = anchor.getBoundingClientRect();
-                    if (box.top - GAP - shown.height >= GAP) {
-                        popover.style.top = `${box.top - GAP - shown.height}px`;
-                    }
-                }
-                popover.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-                // A fixed menu would drift away from its button: it closes instead.
-                window.addEventListener('scroll', close, true);
-                window.addEventListener('resize', close);
-            } else {
-                window.removeEventListener('scroll', close, true);
-                window.removeEventListener('resize', close);
+            unwatch();
+            const anchor = button.current;
+            if (event.newState !== 'open' || anchor === null) {
+                return;
             }
+            const shown = popover.getBoundingClientRect();
+            if (placement === 'below-end' && shown.bottom > viewport.clientHeight - GAP) {
+                const box = anchor.getBoundingClientRect();
+                if (box.top - GAP - shown.height >= GAP) {
+                    popover.style.top = `${box.top - GAP - shown.height}px`;
+                }
+            }
+            popover.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+            unwatch = watchDrift(anchor, () => popover.hidePopover());
         };
         popover.addEventListener('beforetoggle', place);
         popover.addEventListener('toggle', follow);
         return () => {
             popover.removeEventListener('beforetoggle', place);
             popover.removeEventListener('toggle', follow);
-            window.removeEventListener('scroll', close, true);
-            window.removeEventListener('resize', close);
+            unwatch();
         };
     }, [placement]);
 
