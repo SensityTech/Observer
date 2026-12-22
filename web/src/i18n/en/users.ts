@@ -37,6 +37,7 @@ export const users = {
         title: 'Add a user',
         username: 'Username',
         usernameHint: '3 to 32 letters, digits, dots, dashes or underscores.',
+        noRole: 'No role yet. Make one first with New role, which has ready-made ones, or tick the permissions below.',
         submit: 'Create the account',
     },
     temporaryPassword: {
@@ -99,11 +100,36 @@ export const users = {
         empty: 'No role yet. A role is a set of permissions you give several accounts at once, by hand or through Discord.',
         edit: 'Edit',
         editFor: (name: string) => `Edit ${name}`,
+        copyFor: (name: string) => `Copy ${name}`,
         loadFailed: 'The roles could not be loaded.',
         unknownLink: (id: string) => `Discord role ${id}`,
         created: (name: string) => `The role ${name} was created.`,
         saved: (name: string) => `The role ${name} was saved.`,
         deleted: (name: string) => `The role ${name} was deleted.`,
+        start: {
+            label: 'Start from',
+            blank: 'Nothing ticked',
+            copyOf: (name: string) => `A copy of ${name}`,
+            copyName: (name: string) => `${Array.from(name).slice(0, 27).join('')} copy`,
+            ready: {
+                support: {
+                    name: 'Support',
+                    about: 'Sees who is online, writes to a player and reads the logs.',
+                },
+                moderator: {
+                    name: 'Moderator',
+                    about: 'Support, and kicks and bans players, follows them on the map, and watches their view and the recordings of their deaths.',
+                },
+                administrator: {
+                    name: 'Administrator',
+                    about: 'Moderator, and runs the server day to day: restarts, resources, allowlist, every ban.',
+                },
+                developer: {
+                    name: 'Developer',
+                    about: 'Works on the resources: reads the console, the crashes and what changed, restarts a resource and manages the clothing. Sends no console command.',
+                },
+            },
+        },
         dialog: {
             createTitle: 'New role',
             editTitle: (name: string) => `Edit ${name}`,
@@ -116,6 +142,7 @@ export const users = {
             addLink: 'Add a role of your Discord server…',
             everyone: '@everyone (every member)',
             removeLink: (name: string) => `Remove ${name}`,
+            nameTaken: 'Another role already has this name.',
             holders: (holders: number) =>
                 `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
             servers: 'Where it holds',

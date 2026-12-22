@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+    Copy,
     Ellipsis,
     KeyRound,
     LogOut,
@@ -33,7 +34,8 @@ import { RequirementCard } from '../twoFactor/RequirementCard';
 import { anchorOf } from './catalog';
 import { ReauthenticationCard } from './ReauthenticationCard';
 import { CategoryHead } from './Row';
-import { DeleteRoleDialog, DiscordRoleName, RoleDialog } from '../users/RoleDialogs';
+import { readyRoles } from '../users/readyRoles';
+import { DeleteRoleDialog, DiscordRoleName, RoleDialog, type RoleStart } from '../users/RoleDialogs';
 import {
     CreateUserDialog,
     DeleteUserDialog,
@@ -46,7 +48,7 @@ import '../i18n/en/users';
 
 type Open =
     | { dialog: 'create' }
-    | { dialog: 'role'; role: Role | null }
+    | { dialog: 'role'; role: Role | null; from?: RoleStart }
     | { dialog: 'deleteRole'; role: Role }
     | { dialog: 'edit' | 'reset' | 'revoke' | 'delete'; user: User }
     | { dialog: 'password'; title: string; password: string };
@@ -103,6 +105,10 @@ export function UsersSettings() {
                 onEdit={(role) => {
                     setDone(null);
                     setOpen({ dialog: 'role', role });
+                }}
+                onStart={(from) => {
+                    setDone(null);
+                    setOpen({ dialog: 'role', role: null, from });
                 }}
             />
 
@@ -177,7 +183,7 @@ export function UsersSettings() {
                 <CreateUserDialog
                     onClose={close}
                     onCreated={(created) => {
-                        void queryClient.invalidateQueries({ queryKey: usersQuery.queryKey });
+                        changed(null);
                         setOpen({
                             dialog: 'password',
                             title: t.users.temporaryPassword.created(created.user.username),
@@ -224,6 +230,7 @@ export function UsersSettings() {
             {open?.dialog === 'role' && (
                 <RoleDialog
                     role={open.role}
+                    from={open.from}
                     onClose={close}
                     onSaved={(saved) =>
                         changed(
@@ -371,7 +378,14 @@ function UserRow({
 }
 
 /** The roles: what each gives, which Discord roles give it, and how many accounts hold it. */
-function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
+function RolesCard({
+    onEdit,
+    onStart,
+}: {
+    onEdit: (role: Role) => void;
+    /** Opens a new role that starts from a ready-made one, or from a copy. */
+    onStart: (from: RoleStart) => void;
+}) {
     const { t } = useI18n();
     const words = t.users.roles;
     const me = useMe();
@@ -409,7 +423,16 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
                 </div>
             )}
             {roles.isSuccess && roles.data.length === 0 && (
-                <p className="px-5 py-4 text-small text-ink-3 max-md:px-4">{words.empty}</p>
+                <div className="flex flex-col gap-3 px-5 py-4 max-md:px-4">
+                    <p className="text-small text-ink-3">{words.empty}</p>
+                    <div className="flex flex-wrap gap-2">
+                        {readyRoles.map((ready) => (
+                            <Button key={ready} size="sm" icon={Plus} onClick={() => onStart(ready)}>
+                                {words.start.ready[ready].name}
+                            </Button>
+                        ))}
+                    </div>
+                </div>
             )}
             {roles.isSuccess && roles.data.length > 0 && (
                 <div className={table.scroll}>
@@ -479,6 +502,13 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
                                             {Number(role.holders)}
                                         </td>
                                         <td className={cn(table.td, 'w-[1%] text-right whitespace-nowrap')}>
+                                            <Button
+                                                tone="ghost"
+                                                size="icon-sm"
+                                                icon={Copy}
+                                                aria-label={words.copyFor(role.name)}
+                                                onClick={() => onStart(role.id)}
+                                            />
                                             <Button
                                                 tone="ghost"
                                                 size="icon-sm"

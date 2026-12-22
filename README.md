@@ -239,8 +239,17 @@ http://localhost:40125/setup#<token>
 - The API answers to addresses and `localhost`. A name such as `panel.example.com` must be listed in
   `http.hosts`: until it is, the panel says Observer does not answer to this name.
 
-Once the owner exists, the panel opens the server setup. Other accounts are added on the **Users**
-page, each with a temporary password that works for 72 hours and is changed at the first sign-in.
+Once the owner exists, the panel opens the server setup. Other accounts are added under **Settings →
+Users and permissions**, each with its roles and a temporary password that works for 72 hours and is
+changed at the first sign-in.
+
+A role is a set of permissions given to several accounts at once. A new role starts with nothing
+ticked, from a copy of another role, or from a ready-made one, to adjust before it is created:
+**Support** sees who is online, writes to a player and reads the logs; **Moderator** also kicks, bans,
+follows the players on the map and watches their view; **Administrator** also runs the server day to
+day; **Developer** reads the console, the crashes and what changed, and restarts a resource. None of
+the four holds a permission the panel marks Critical, such as sending console commands: those are
+ticked by hand. An account gives only the permissions it holds itself.
 
 The panel's pages are grouped by what one comes for: **Players** (the players, the live map, the
 bans), **Server** (restarts, the cfg, builds, backups, file changes), **Insights** (statistics, drops,

@@ -187,6 +187,7 @@ export const users = section('users', {
         title: 'Ajouter un utilisateur',
         username: 'Nom d’utilisateur',
         usernameHint: 'De 3 à 32 lettres, chiffres, points, tirets ou soulignés.',
+        noRole: 'Aucun rôle pour l’instant. Créez-en d’abord un avec Nouveau rôle, qui en a de tout prêts, ou cochez les permissions ci-dessous.',
         submit: 'Créer le compte',
     },
     temporaryPassword: {
@@ -249,11 +250,36 @@ export const users = section('users', {
         empty: 'Aucun rôle pour l’instant. Un rôle est un ensemble de permissions que vous donnez à plusieurs comptes à la fois, à la main ou par Discord.',
         edit: 'Modifier',
         editFor: (name) => `Modifier ${name}`,
+        copyFor: (name) => `Copier ${name}`,
         loadFailed: 'Les rôles n’ont pas pu être chargés.',
         unknownLink: (id) => `Rôle Discord ${id}`,
         created: (name) => `Le rôle ${name} a été créé.`,
         saved: (name) => `Le rôle ${name} a été enregistré.`,
         deleted: (name) => `Le rôle ${name} a été supprimé.`,
+        start: {
+            label: 'Partir de',
+            blank: 'Rien de coché',
+            copyOf: (name) => `Une copie de ${name}`,
+            copyName: (name) => `${Array.from(name).slice(0, 24).join('')} (copie)`,
+            ready: {
+                support: {
+                    name: 'Support',
+                    about: 'Voit qui est en ligne, écrit à un joueur et lit les journaux.',
+                },
+                moderator: {
+                    name: 'Modérateur',
+                    about: 'Comme Support, et peut kicker et bannir, suivre les joueurs sur la carte, et regarder leur vue et les enregistrements de leurs morts.',
+                },
+                administrator: {
+                    name: 'Administrateur',
+                    about: 'Comme Modérateur, et gère le serveur au quotidien\u00a0: redémarrages, ressources, liste blanche, tous les bans.',
+                },
+                developer: {
+                    name: 'Développeur',
+                    about: 'Travaille sur les ressources\u00a0: lit la console, les crashs et ce qui a changé, redémarre une ressource et gère les vêtements. N’envoie aucune commande à la console.',
+                },
+            },
+        },
         dialog: {
             createTitle: 'Nouveau rôle',
             editTitle: (name) => `Modifier ${name}`,
@@ -266,6 +292,7 @@ export const users = section('users', {
             addLink: 'Ajouter un rôle de votre serveur Discord…',
             everyone: '@everyone (tous les membres)',
             removeLink: (name) => `Retirer ${name}`,
+            nameTaken: 'Un autre rôle a déjà ce nom.',
             holders: (holders) =>
                 `${count(holders, { one: 'compte a', other: 'comptes ont' })} ce rôle. Un changement les atteint à leur prochain clic\u202f; personne n’est déconnecté.`,
             servers: 'Où il vaut',

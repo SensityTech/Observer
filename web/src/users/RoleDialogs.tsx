@@ -2,24 +2,29 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, X } from 'lucide-react';
 import { useId, useState } from 'react';
 
+import { ApiError } from '../api/client';
 import { discordRolesQuery, discordSettingsQuery, linkDiscordRoles } from '../api/discord';
 import type { DiscordRole } from '../api/generated/DiscordRole';
 import type { Role } from '../api/generated/Role';
-import { createRole, deleteRole, updateRole } from '../api/users';
+import { createRole, deleteRole, permissionCatalogQuery, rolesQuery, updateRole } from '../api/users';
 import { useMe } from '../auth/me';
-import { parsePermissions } from '../auth/permissions';
+import { givable, parsePermissions } from '../auth/permissions';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { inputClass, TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { SelectField } from '../components/SelectField';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { sameServers, ServersChoice } from '../servers/ServersChoice';
+import { readyPermissions, readyRoles, type ReadyRole } from './readyRoles';
 import { CatalogEditor, Confirm } from './UserDialogs';
 import '../i18n/en/users';
 
 type Close = { onClose: () => void };
+
+const BLANK = 'blank';
 
 /** A Discord role's colour, as Discord draws it; none reads as the page's grey. */
 export const discordColor = (color: number) =>
@@ -41,29 +46,86 @@ export function DiscordRoleName({ id, roles }: { id: string; roles: readonly Dis
     );
 }
 
+/** What a new role starts as: a ready-made one, or a copy of a role, by its ID. */
+export type RoleStart = ReadyRole | number;
+
+type Start = {
+    label: string;
+    about?: string;
+    name: string;
+    permissions: bigint;
+    servers: string[] | null;
+};
+
+/** What a new role can start as, by the value of its choice. An editor starts with what they may give. */
+function useStarts(): Map<string, Start> {
+    const { t } = useI18n();
+    const words = t.users.roles.start;
+    const me = useMe();
+    const catalog = useQuery(permissionCatalogQuery);
+    const roles = useQuery(rolesQuery);
+    return new Map([
+        ...readyRoles.map((ready): [string, Start] => [
+            ready,
+            {
+                label: words.ready[ready].name,
+                ...words.ready[ready],
+                permissions: givable(me, readyPermissions(ready, catalog.data ?? [])),
+                servers: null,
+            },
+        ]),
+        ...(roles.data ?? []).map((role): [string, Start] => [
+            String(role.id),
+            {
+                label: words.copyOf(role.name),
+                name: words.copyName(role.name),
+                permissions: givable(me, parsePermissions(role.permissions)),
+                servers: role.servers,
+            },
+        ]),
+    ]);
+}
+
 /** Makes a role, or changes one: its name, its permissions and, for the owner, its Discord roles. */
 export function RoleDialog({
     role,
+    from,
     onClose,
     onSaved,
     onDelete,
-}: Close & { role: Role | null; onSaved: (saved: Role) => void; onDelete?: () => void }) {
+}: Close & {
+    role: Role | null;
+    /** What a new role starts as; nothing ticked without it. */
+    from?: RoleStart;
+    onSaved: (saved: Role) => void;
+    onDelete?: () => void;
+}) {
     const { t } = useI18n();
     const words = t.users.roles.dialog;
     const me = useMe();
-    const [name, setName] = useState(role?.name ?? '');
-    const [permissions, setPermissions] = useState(() => parsePermissions(role?.permissions ?? '0'));
+    const starts = useStarts();
+    const [picked, setPicked] = useState(from === undefined ? BLANK : String(from));
+    const start: Omit<Start, 'label'> =
+        role === null
+            ? (starts.get(picked) ?? { name: '', permissions: 0n, servers: null })
+            : { name: role.name, permissions: parsePermissions(role.permissions), servers: role.servers };
+    // What was changed since the start picked, which gives the rest.
+    const [typed, setTyped] = useState<string | null>(null);
+    const [ticked, setTicked] = useState<bigint | null>(null);
+    const [limited, setLimited] = useState<{ servers: string[] | null } | null>(null);
     const [links, setLinks] = useState<string[]>(role?.discordLinks ?? []);
-    const [servers, setServers] = useState<string[] | null>(role?.servers ?? null);
     const [nameError, setNameError] = useState<string | null>(null);
     const [serversError, setServersError] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
+    const name = typed ?? start.name;
+    const permissions = ticked ?? start.permissions;
+    const servers = limited === null ? start.servers : limited.servers;
     const untouched =
-        name === (role?.name ?? '') &&
-        permissions === parsePermissions(role?.permissions ?? '0') &&
+        name === start.name &&
+        permissions === start.permissions &&
         sameLinks(links, role?.discordLinks ?? []) &&
-        sameServers(servers, role?.servers ?? null);
+        sameServers(servers, start.servers);
 
     const submit = async () => {
         if (pending) {
@@ -96,11 +158,13 @@ export function RoleDialog({
             onSaved(saved);
         } catch (error) {
             setPending(false);
-            const message = errorMessage(t, error);
-            if (message === t.errors.invalid_role_name || message === t.errors.name_taken) {
-                setNameError(message);
+            const code = error instanceof ApiError ? error.code : null;
+            if (code === 'name_taken') {
+                setNameError(words.nameTaken);
+            } else if (code === 'invalid_role_name') {
+                setNameError(errorMessage(t, error));
             } else {
-                setFailure(message);
+                setFailure(errorMessage(t, error));
             }
         }
     };
@@ -128,6 +192,27 @@ export function RoleDialog({
             }
         >
             {failure && <Notice tone="danger">{failure}</Notice>}
+            {role === null && (
+                <div className="flex flex-col gap-1.5">
+                    <SelectField
+                        className="max-w-sm"
+                        label={t.users.roles.start.label}
+                        value={starts.has(picked) ? picked : BLANK}
+                        choices={[
+                            { value: BLANK, label: t.users.roles.start.blank },
+                            ...Array.from(starts, ([value, { label }]) => ({ value, label })),
+                        ]}
+                        onChange={(value) => {
+                            setPicked(value);
+                            setTicked(null);
+                            setLimited(null);
+                            setNameError(null);
+                            setServersError(null);
+                        }}
+                    />
+                    {start.about !== undefined && <p className="text-meta text-ink-3">{start.about}</p>}
+                </div>
+            )}
             <TextField
                 label={words.name}
                 hint={words.nameHint}
@@ -136,7 +221,7 @@ export function RoleDialog({
                 value={name}
                 error={nameError ?? undefined}
                 onChange={(event) => {
-                    setName(event.target.value);
+                    setTyped(event.target.value);
                     setNameError(null);
                 }}
             />
@@ -147,11 +232,11 @@ export function RoleDialog({
                 value={servers}
                 error={serversError}
                 onChange={(next) => {
-                    setServers(next);
+                    setLimited({ servers: next });
                     setServersError(null);
                 }}
             />
-            <CatalogEditor value={permissions} onChange={setPermissions} />
+            <CatalogEditor value={permissions} onChange={setTicked} />
             {role !== null && role.holders > 0 && <Notice>{words.holders(Number(role.holders))}</Notice>}
         </Dialog>
     );

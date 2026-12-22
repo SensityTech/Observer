@@ -85,6 +85,10 @@ export const grantable = (editor: Account, catalog: readonly PermissionInfo[]) =
         ? catalog.reduce((set, info) => set | bitMask(info.bit), 0n)
         : parsePermissions(editor.permissions);
 
+/** What of a set an editor may give: all of it for the owner, only what they hold for anyone else. */
+export const givable = (editor: Account, mask: bigint) =>
+    editor.isOwner ? mask : mask & parsePermissions(editor.permissions);
+
 /** Whether the editor may change the target's permissions. The API decides; this only hides dead ends. */
 export const canEdit = (editor: Account, target: Account) => editor.id !== target.id && !target.isOwner;
 

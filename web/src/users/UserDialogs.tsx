@@ -7,7 +7,13 @@ import type { TemporaryPassword } from '../api/generated/TemporaryPassword';
 import type { User } from '../api/generated/User';
 import { permissionCatalogQuery, rolesQuery, usersQuery } from '../api/users';
 import { useMe } from '../auth/me';
-import { countPermissions, formatPermissions, grantable, holds, parsePermissions } from '../auth/permissions';
+import {
+    countPermissions,
+    formatPermissions,
+    givable,
+    grantable,
+    parsePermissions,
+} from '../auth/permissions';
 import { usernameProblem, type Problem } from '../auth/validation';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
@@ -77,6 +83,7 @@ export function CreateUserDialog({
 }: Close & { onCreated: (created: CreatedUser) => void }) {
     const { t } = useI18n();
     const [username, setUsername] = useState('');
+    const [roles, setRoles] = useState<number[]>([]);
     const [permissions, setPermissions] = useState(0n);
     const [servers, setServers] = useState<string[] | null>(null);
     const [serversError, setServersError] = useState<string | null>(null);
@@ -102,6 +109,7 @@ export function CreateUserDialog({
                     username,
                     permissions: formatPermissions(permissions),
                     servers,
+                    roles,
                 }),
             );
         } catch (error) {
@@ -122,7 +130,7 @@ export function CreateUserDialog({
             title={t.users.create.title}
             onClose={onClose}
             onSubmit={submit}
-            closeOnBackdrop={username === '' && permissions === 0n && servers === null}
+            closeOnBackdrop={username === '' && permissions === 0n && servers === null && roles.length === 0}
             footer={
                 <>
                     <Button tone="ghost" onClick={onClose}>
@@ -147,6 +155,12 @@ export function CreateUserDialog({
                     setUsername(event.target.value);
                     setProblem(null);
                 }}
+            />
+            <RolesChoice
+                legend={t.users.roles.caption}
+                none={t.users.create.noRole}
+                value={roles}
+                onChange={setRoles}
             />
             <ServersChoice
                 legend={t.users.editDialog.servers}
@@ -238,6 +252,64 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
     );
 }
 
+/** The roles to give an account, to tick: an editor gives only those whose permissions they hold. */
+function RolesChoice({
+    legend,
+    none,
+    value,
+    onChange,
+}: {
+    legend: string;
+    /** Said in place of the list while no role exists. */
+    none?: string;
+    value: number[];
+    onChange: (roles: number[]) => void;
+}) {
+    const { t } = useI18n();
+    const me = useMe();
+    const roles = useQuery(rolesQuery);
+    if (roles.data === undefined) {
+        return roles.isError ? <Notice tone="danger">{t.users.roles.loadFailed}</Notice> : null;
+    }
+    if (roles.data.length === 0) {
+        return none === undefined ? null : <p className="text-small text-ink-3">{none}</p>;
+    }
+    return (
+        <fieldset className="flex flex-col gap-1">
+            <legend className="mb-2 text-ui font-medium text-ink">{legend}</legend>
+            {roles.data.map((role) => {
+                const mask = parsePermissions(role.permissions);
+                const allowed = givable(me, mask) === mask;
+                return (
+                    <label
+                        key={role.id}
+                        className={cn(
+                            'flex min-h-8 items-center gap-2.5 text-body text-ink max-md:min-h-11',
+                            !allowed && 'text-ink-3',
+                        )}
+                    >
+                        <Checkbox
+                            checked={value.includes(role.id)}
+                            disabled={!allowed}
+                            onChange={(event) =>
+                                onChange(
+                                    event.target.checked
+                                        ? [...value, role.id]
+                                        : value.filter((each) => each !== role.id),
+                                )
+                            }
+                        />
+                        <span className="min-w-0 flex-1">{role.name}</span>
+                        <span className="text-meta text-ink-3">
+                            {t.users.permissionCount(countPermissions(mask))}
+                        </span>
+                    </label>
+                );
+            })}
+        </fieldset>
+    );
+}
+
 /** The roles an account holds: those Discord gives, read only, and those given here, to tick. */
 function HeldRoles({
     user,
@@ -250,13 +322,10 @@ function HeldRoles({
 }) {
     const { t } = useI18n();
     const words = t.users.editDialog;
-    const me = useMe();
     const roles = useQuery(rolesQuery);
-    const catalog = useQuery(permissionCatalogQuery);
-    if (!roles.isSuccess || (roles.data.length === 0 && user.discordId === null)) {
+    if (!roles.isSuccess) {
         return null;
     }
-    const held = catalog.isSuccess ? grantable(me, catalog.data) : 0n;
     const fromDiscord = roles.data.filter((role) => user.discordRoles.includes(role.id));
     return (
         <>
@@ -277,40 +346,7 @@ function HeldRoles({
                     <p className="text-meta text-ink-3">{words.discordRolesHint}</p>
                 </div>
             )}
-            {roles.data.length > 0 && (
-                <fieldset className="flex flex-col gap-1">
-                    <legend className="mb-2 text-ui font-medium text-ink">{words.rolesHere}</legend>
-                    {roles.data.map((role) => {
-                        const mask = parsePermissions(role.permissions);
-                        const allowed = me.isOwner || holds(held, mask);
-                        return (
-                            <label
-                                key={role.id}
-                                className={cn(
-                                    'flex min-h-8 items-center gap-2.5 text-body text-ink max-md:min-h-11',
-                                    !allowed && 'text-ink-3',
-                                )}
-                            >
-                                <Checkbox
-                                    checked={value.includes(role.id)}
-                                    disabled={!allowed}
-                                    onChange={(event) =>
-                                        onChange(
-                                            event.target.checked
-                                                ? [...value, role.id]
-                                                : value.filter((each) => each !== role.id),
-                                        )
-                                    }
-                                />
-                                <span className="min-w-0 flex-1">{role.name}</span>
-                                <span className="text-meta text-ink-3">
-                                    {t.users.permissionCount(countPermissions(mask))}
-                                </span>
-                            </label>
-                        );
-                    })}
-                </fieldset>
-            )}
+            <RolesChoice legend={words.rolesHere} value={value} onChange={onChange} />
         </>
     );
 }

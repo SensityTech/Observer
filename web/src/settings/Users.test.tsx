@@ -4,8 +4,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DiscordRole } from '../api/generated/DiscordRole';
 import type { PermissionInfo } from '../api/generated/PermissionInfo';
 import type { Role } from '../api/generated/Role';
+import { Permission } from '../api/generated/Permission';
 import type { ServerList } from '../api/generated/ServerList';
 import type { User } from '../api/generated/User';
+import { formatPermissions } from '../auth/permissions';
 import { en } from '../i18n/english';
 import { OWNER, openSettings } from './fixtures';
 
@@ -79,7 +81,7 @@ const server = (id: string, name: string) => ({
 
 const ONE_SERVER: ServerList = { servers: [server('default', 'Server')], several: false, hub: false };
 
-const serve = (servers = ONE_SERVER) => {
+const serve = (servers = ONE_SERVER, roles: Role[] | null = [MODERATORS]) => {
     const sent: { route: string; body: unknown }[] = [];
     vi.stubGlobal(
         'fetch',
@@ -107,7 +109,9 @@ const serve = (servers = ONE_SERVER) => {
                         GRACE,
                     ]);
                 case 'GET /roles':
-                    return Response.json([MODERATORS]);
+                    return roles === null
+                        ? Response.json({ code: 'internal', params: {} }, { status: 500 })
+                        : Response.json(roles);
                 case 'GET /servers':
                     return Response.json(servers);
                 case 'GET /permissions':
@@ -125,10 +129,19 @@ const serve = (servers = ONE_SERVER) => {
                 case 'GET /settings/discord/roles':
                     return Response.json(DISCORD_ROLES);
                 case 'POST /roles':
-                    return Response.json(
-                        { ...MODERATORS, id: 8, name: 'Support', discordLinks: [], version: 1, holders: 0 },
-                        { status: 201 },
-                    );
+                    return roles?.some((role) => role.name === (body as { name: string }).name)
+                        ? Response.json({ code: 'name_taken', params: {} }, { status: 409 })
+                        : Response.json(
+                              {
+                                  ...MODERATORS,
+                                  id: 8,
+                                  name: 'Support',
+                                  discordLinks: [],
+                                  version: 1,
+                                  holders: 0,
+                              },
+                              { status: 201 },
+                          );
                 case 'POST /users':
                     return Response.json(
                         { user: { ...GRACE, id: 6, username: 'linus' }, temporaryPassword: 'x'.repeat(20) },
@@ -152,6 +165,9 @@ const serve = (servers = ONE_SERVER) => {
     );
     return sent;
 };
+
+const timesRead = (path: string) =>
+    vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === `/api${path}`).length;
 
 describe('Roles in Users and permissions', () => {
     beforeAll(() => {
@@ -243,7 +259,127 @@ describe('Roles in Users and permissions', () => {
         await waitFor(() => expect(sent).toHaveLength(1));
         expect(sent[0]).toEqual({
             route: 'POST /users',
-            body: { username: 'linus', permissions: '0', servers: ['test'] },
+            body: { username: 'linus', permissions: '0', servers: ['test'], roles: [] },
+        });
+    });
+
+    it('should give a new account the roles ticked', async () => {
+        const sent = serve();
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: en.users.add }));
+        const dialog = within(await screen.findByRole('dialog'));
+        fireEvent.change(dialog.getByLabelText(en.users.create.username), { target: { value: 'linus' } });
+        fireEvent.click(await dialog.findByLabelText(/^Moderators/));
+        const read = timesRead('/roles');
+        fireEvent.click(dialog.getByRole('button', { name: en.users.create.submit }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'POST /users',
+            body: { username: 'linus', permissions: '0', servers: null, roles: [7] },
+        });
+        // The roles say how many accounts hold them.
+        await waitFor(() => expect(timesRead('/roles')).toBe(read + 1));
+    });
+
+    it('should say that the roles could not be read rather than leave them out of a new account', async () => {
+        serve(ONE_SERVER, null);
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: en.users.add }));
+        const dialog = within(await screen.findByRole('dialog'));
+
+        expect(await dialog.findByText(words.loadFailed)).not.toBeNull();
+    });
+
+    it('should start a new role from a ready-made one, and keep the name typed over it', async () => {
+        const sent = serve(ONE_SERVER, []);
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: words.start.ready.moderator.name }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const name = dialog.getByLabelText<HTMLInputElement>(words.dialog.name);
+        expect(name.value).toBe(words.start.ready.moderator.name);
+        fireEvent.change(name, { target: { value: 'Night team' } });
+        fireEvent.change(dialog.getByLabelText(words.start.label), { target: { value: 'support' } });
+        expect(name.value).toBe('Night team');
+        expect(dialog.getByText(words.start.ready.support.about)).not.toBeNull();
+        await dialog.findByLabelText(en.permissions.playersView.name);
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        const { DashboardView, PlayersView, DropsView, PlayersMessage, LogsView } = Permission;
+        expect(sent[0]).toEqual({
+            route: 'POST /roles',
+            body: {
+                name: 'Night team',
+                permissions: formatPermissions(
+                    DashboardView | PlayersView | DropsView | PlayersMessage | LogsView,
+                ),
+                servers: null,
+            },
+        });
+    });
+
+    it('should start a ready-made role with only what its editor may give', async () => {
+        const sent = serve(ONE_SERVER, []);
+        const { DashboardView, LogsView, UsersManage } = Permission;
+        const me = {
+            ...OWNER,
+            isOwner: false,
+            permissions: formatPermissions(UsersManage | DashboardView | LogsView),
+        };
+        await openSettings('/settings/users', { me });
+
+        fireEvent.click(await screen.findByRole('button', { name: words.start.ready.support.name }));
+        const dialog = within(await screen.findByRole('dialog'));
+        await dialog.findByLabelText(en.permissions.playersView.name);
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'POST /roles',
+            body: {
+                name: words.start.ready.support.name,
+                permissions: formatPermissions(DashboardView | LogsView),
+                servers: null,
+            },
+        });
+    });
+
+    it('should say on its name that another role has it, not an account', async () => {
+        serve();
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: words.add }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const name = dialog.getByLabelText(words.dialog.name);
+        fireEvent.change(name, { target: { value: 'Moderators' } });
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+
+        expect(await dialog.findByText(words.dialog.nameTaken)).not.toBeNull();
+        expect(name.getAttribute('aria-invalid')).toBe('true');
+        expect(dialog.queryByText(en.errors.name_taken)).toBeNull();
+    });
+
+    it('should copy a role where it holds, without the Discord roles that give it', async () => {
+        const sent = serve(
+            { servers: [server('default', 'Los Santos'), server('test', 'Test')], several: true, hub: false },
+            [{ ...MODERATORS, servers: ['test'] }],
+        );
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: words.copyFor('Moderators') }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const name = words.start.copyName('Moderators');
+        expect(dialog.getByLabelText<HTMLInputElement>(words.dialog.name).value).toBe(name);
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'POST /roles',
+            body: { name, permissions: '20014000', servers: ['test'] },
         });
     });
 
