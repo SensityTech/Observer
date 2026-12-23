@@ -17,6 +17,8 @@ export type ViewPhase =
     | 'unreachable'
     /** The page's own policy forbids it the LiveKit server, which was set up or moved since it loaded. */
     | 'outdated'
+    /** LiveKit's client could not be loaded: Observer has another one since it was updated. */
+    | 'unloaded'
     | 'browser';
 
 export type ViewStream = {
@@ -49,6 +51,13 @@ const canReceive = () => typeof RTCPeerConnection !== 'undefined';
 const STILL_AFTER = 2;
 
 /**
+ * Whether what the page's policy blocked is the LiveKit server at `url`, by its socket or over HTTP.
+ * Some browsers name no more of a blocked socket than its scheme.
+ */
+const isOf = (url: string, blocked: string) =>
+    /^wss?$/.test(blocked) || (URL.canParse(blocked) && new URL(blocked).host === new URL(url).host);
+
+/**
  * The view of the player under `netId`, shown in `video` while the component lives. Observer's
  * socket says where the view stands and where to join its room on the owner's LiveKit server; the
  * socket opens with the component and closes with it, which is when Observer records that the
@@ -73,6 +82,8 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         let over = false;
         let last: { at: number; frames: number; bytes: number } | null = null;
         let still = 0;
+        // Where the view's room is, once Observer said.
+        let server: string | null = null;
         const update = (change: Partial<ViewStream>) => setStream((current) => ({ ...current, ...change }));
 
         // The first reason stays. Leaving at once spares the player's game from sending a view for nobody.
@@ -85,17 +96,24 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
             void room?.disconnect();
             update(change);
         };
-        const forbidden = ({ effectiveDirective }: SecurityPolicyViolationEvent) => {
-            if (effectiveDirective === 'connect-src') {
+        const forbidden = ({ effectiveDirective, blockedURI }: SecurityPolicyViolationEvent) => {
+            if (effectiveDirective === 'connect-src' && server !== null && isOf(server, blockedURI)) {
                 stop({ phase: 'outdated' });
             }
         };
+        document.addEventListener('securitypolicyviolation', forbidden);
         // LiveKit's client loads with the first view, not with the panel.
         const join = async (url: string, token: string) => {
-            const { DisconnectReason, Room, RoomEvent, Track } = await import('livekit-client');
+            server = url;
+            const client = await import('livekit-client').catch(() => null);
+            if (client === null) {
+                stop({ phase: 'unloaded' });
+                return;
+            }
             if (gone || over) {
                 return;
             }
+            const { DisconnectReason, Room, RoomEvent, Track } = client;
             const joined = new Room({
                 adaptiveStream: false,
                 dynacast: false,
@@ -103,7 +121,6 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                 disconnectOnPageLeave: false,
             });
             room = joined;
-            document.addEventListener('securitypolicyviolation', forbidden);
             joined.on(RoomEvent.Disconnected, (reason) => {
                 // Observer closed the room, or put this browser out of it: its own socket says why.
                 const byObserver =

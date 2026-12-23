@@ -20,7 +20,7 @@ const livekit = vi.hoisted(() => ({
     unreachable: false,
 }));
 
-vi.mock('livekit-client', () => {
+const livekitClient = vi.hoisted(() => () => {
     class Room {
         url?: string;
         token?: string;
@@ -57,6 +57,8 @@ vi.mock('livekit-client', () => {
         Track: { Kind: { Video: 'video' } },
     };
 });
+
+vi.mock('livekit-client', livekitClient);
 
 /** The view's socket, which the test speaks for. */
 class FakeSocket extends EventTarget {
@@ -121,6 +123,15 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 const aSecond = async () => {
     act(() => vi.advanceTimersByTime(1000));
     await settle();
+};
+
+/** The page's own policy stops a connection to `blockedURI`. */
+const block = (blockedURI: string) => {
+    const refused = new Event('securitypolicyviolation');
+    Object.assign(refused, { effectiveDirective: 'connect-src', blockedURI });
+    act(() => {
+        document.dispatchEvent(refused);
+    });
 };
 
 const HELLO = {
@@ -321,19 +332,43 @@ describe('ViewerDialog', () => {
         expect(screen.getByText(en.views.ended.left('Ada'))).toBeTruthy();
     });
 
-    it('asks to load the page again when it is the page that may not connect to the LiveKit server', async () => {
+    it.each(['wss://live.example.com/rtc', 'https://live.example.com/rtc/validate', 'wss'])(
+        'asks to load the page again when it is the page that may not connect to the LiveKit server: %s',
+        async (blocked) => {
+            const socket = await open();
+            socket?.say(HELLO);
+            await settle();
+            block(blocked);
+
+            expect(screen.getByText(en.views.outdated)).toBeTruthy();
+            expect(screen.getByRole('button', { name: en.common.reload })).toBeTruthy();
+            expect(livekit.rooms[0]?.left).toBe(true);
+            expect(socket?.closed).toBe(true);
+        },
+    );
+
+    it('goes on when the page may not connect to a server that is not the one of the view', async () => {
         const socket = await open();
         socket?.say(HELLO);
         await settle();
-        const refused = new Event('securitypolicyviolation');
-        Object.assign(refused, { effectiveDirective: 'connect-src' });
-        act(() => {
-            document.dispatchEvent(refused);
-        });
+        block('wss://region.example.com/rtc');
+        block('inline');
 
-        expect(screen.getByText(en.views.outdated)).toBeTruthy();
+        expect(screen.queryByText(en.views.outdated)).toBeNull();
+        expect(livekit.rooms[0]?.left).toBe(false);
+        expect(socket?.closed).toBe(false);
+    });
+
+    it("asks to load the page again when LiveKit's client is gone, as after an update of Observer", async () => {
+        vi.doMock('livekit-client', () => Promise.reject(new Error('not found')));
+        const socket = await open();
+        socket?.say(HELLO);
+        await settle();
+        await settle();
+        vi.doMock('livekit-client', livekitClient);
+
+        expect(screen.getByText(en.views.unloaded)).toBeTruthy();
         expect(screen.getByRole('button', { name: en.common.reload })).toBeTruthy();
-        expect(livekit.rooms[0]?.left).toBe(true);
         expect(socket?.closed).toBe(true);
     });
 
@@ -348,8 +383,17 @@ describe('ViewerDialog', () => {
         await settle();
         ended?.say({ type: 'ended', reason: 'left' });
         expect(screen.getByText(en.views.ended.left('Ada'))).toBeTruthy();
+        expect(screen.queryByRole('button', { name: en.common.reload })).toBeNull();
         expect(livekit.rooms[0]?.left).toBe(true);
         expect(ended?.closed).toBe(true);
+    });
+
+    it('asks to load the page again when a view ends because the LiveKit server was changed', async () => {
+        const socket = await open();
+        socket?.say({ type: 'ended', reason: 'livekitChanged' });
+
+        expect(screen.getByText(en.views.ended.livekitChanged())).toBeTruthy();
+        expect(screen.getByRole('button', { name: en.common.reload })).toBeTruthy();
     });
 
     it('closes the socket and leaves the room when the dialog goes, which ends the watching', async () => {

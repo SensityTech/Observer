@@ -45,7 +45,7 @@ export const views = {
         noAnswer: (name: string) =>
             `${name}'s game said nothing. The view's resource may not have reached it, as it starts with the server, or their game could not reach the LiveKit server.`,
         off: () => 'The owner turned the player views off.',
-        livekitChanged: () => 'The LiveKit server was changed. Watch again to start a new view.',
+        livekitChanged: () => 'The LiveKit server was changed. Load this page again, then watch.',
         forbidden: () => 'Your account may no longer watch players.',
     } satisfies Record<PlayerViewEnd, (name: string) => string>,
     lost: 'The connection to Observer was lost.',
@@ -53,6 +53,8 @@ export const views = {
         'This browser could not reach the LiveKit server. Check its address in Settings, and that it answers from where you are.',
     outdated:
         'This page was loaded before the LiveKit server was set up or moved, and may not connect to it. Load it again, then watch.',
+    unloaded:
+        'What shows a view could not be loaded, most often because Observer was updated since this page was loaded. Load the page again, then watch.',
     browser:
         'This browser cannot show the view: it lacks WebRTC. A recent Chrome, Edge, Firefox or Safari has it.',
     watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,

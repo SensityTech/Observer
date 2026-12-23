@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Maximize, Radio, RotateCw } from 'lucide-react';
+import { Maximize, Radio } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
@@ -7,6 +7,7 @@ import { viewsQuery } from '../api/views';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Dialog } from '../components/Dialog';
+import { LoadAgain } from '../components/LoadAgain';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
@@ -25,6 +26,7 @@ const TONES = {
     lost: 'danger',
     unreachable: 'danger',
     outdated: 'danger',
+    unloaded: 'danger',
     browser: 'danger',
 } as const satisfies Record<ViewPhase, 'neutral' | 'success' | 'warning' | 'danger'>;
 
@@ -63,8 +65,13 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
     const shown = stream.phase === 'live' || stream.phase === 'stalled';
     const problem: ReactNode = (() => {
         switch (stream.phase) {
-            case 'ended':
-                return stream.reason === null ? null : words.ended[stream.reason](watched.name);
+            case 'ended': {
+                if (stream.reason === null) {
+                    return null;
+                }
+                const why = words.ended[stream.reason](watched.name);
+                return stream.reason === 'livekitChanged' ? <LoadAgain>{why}</LoadAgain> : why;
+            }
             case 'refused':
                 // The refusal came over the open socket rather than as an answer: no status of its own.
                 return stream.refusal === null
@@ -75,14 +82,9 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
             case 'unreachable':
                 return words.unreachable;
             case 'outdated':
-                return (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <span className="min-w-0 flex-1 basis-64">{words.outdated}</span>
-                        <Button size="sm" icon={RotateCw} onClick={() => window.location.reload()}>
-                            {t.common.reload}
-                        </Button>
-                    </div>
-                );
+                return <LoadAgain>{words.outdated}</LoadAgain>;
+            case 'unloaded':
+                return <LoadAgain>{words.unloaded}</LoadAgain>;
             case 'browser':
                 return words.browser;
             default:

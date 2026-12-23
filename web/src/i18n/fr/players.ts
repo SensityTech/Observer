@@ -361,8 +361,7 @@ export const views = section('views', {
         noAnswer: (name) =>
             `Le jeu de ${name} n’a rien dit. La ressource de la vue ne l’a peut-être pas atteint, puisqu’elle démarre avec le serveur, ou son jeu n’a pas pu joindre le serveur LiveKit.`,
         off: () => 'Le propriétaire a désactivé les vues des joueurs.',
-        livekitChanged: () =>
-            'Le serveur LiveKit a changé. Regardez de nouveau pour commencer une autre vue.',
+        livekitChanged: () => 'Le serveur LiveKit a changé. Rechargez cette page, puis regardez de nouveau.',
         forbidden: () => 'Votre compte ne peut plus regarder les joueurs.',
     },
     lost: 'La connexion à Observer a été perdue.',
@@ -370,6 +369,8 @@ export const views = section('views', {
         'Ce navigateur n’a pas pu joindre le serveur LiveKit. Vérifiez son adresse dans les réglages, et qu’il répond depuis l’endroit où vous êtes.',
     outdated:
         'Cette page a été chargée avant que le serveur LiveKit soit configuré ou déplacé, et ne peut pas s’y connecter. Rechargez-la, puis regardez de nouveau.',
+    unloaded:
+        'Ce qui affiche une vue n’a pas pu être chargé, le plus souvent parce qu’Observer a été mis à jour depuis le chargement de cette page. Rechargez la page, puis regardez de nouveau.',
     browser:
         'Ce navigateur ne peut pas afficher la vue\u00a0: il n’a pas WebRTC. Un Chrome, Edge, Firefox ou Safari récent l’a.',
     watchedBy: (names) => `Regardée en ce moment par ${list(names)}.`,

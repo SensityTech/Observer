@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCw } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../api/client';
@@ -8,6 +7,7 @@ import { livekitSettingsQuery, removeLiveKitSettings, saveLiveKitSettings } from
 import { viewsStatusQuery } from '../api/views';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { LoadAgain } from '../components/LoadAgain';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
@@ -53,15 +53,8 @@ export function LiveKitSettings() {
                         <Notice tone={outcome.tone}>
                             {outcome.message}
                             {outcome.moved === true && (
-                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-                                    <span className="min-w-0 flex-1 basis-64">{words.reload}</span>
-                                    <Button
-                                        size="sm"
-                                        icon={RotateCw}
-                                        onClick={() => window.location.reload()}
-                                    >
-                                        {t.common.reload}
-                                    </Button>
+                                <div className="mt-2">
+                                    <LoadAgain>{words.reload}</LoadAgain>
                                 </div>
                             )}
                         </Notice>
