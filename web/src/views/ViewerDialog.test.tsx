@@ -51,9 +51,6 @@ vi.mock('livekit-client', () => {
         RoomEvent: {
             TrackSubscribed: 'trackSubscribed',
             TrackUnsubscribed: 'trackUnsubscribed',
-            SignalReconnecting: 'signalReconnecting',
-            Reconnecting: 'reconnecting',
-            Reconnected: 'reconnected',
             Disconnected: 'disconnected',
         },
         Track: { Kind: { Video: 'video' } },
@@ -113,6 +110,11 @@ const videoTrack = () => {
 };
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+const aSecond = async () => {
+    act(() => vi.advanceTimersByTime(1000));
+    await settle();
+};
 
 const HELLO = {
     type: 'hello',
@@ -191,10 +193,8 @@ describe('ViewerDialog', () => {
 
         const track = videoTrack();
         act(() => room?.emit('trackSubscribed', track));
-        act(() => vi.advanceTimersByTime(1000));
-        await settle();
-        act(() => vi.advanceTimersByTime(1000));
-        await settle();
+        await aSecond();
+        await aSecond();
 
         expect(track.attach).toHaveBeenCalledWith(expect.any(HTMLVideoElement));
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
@@ -226,12 +226,28 @@ describe('ViewerDialog', () => {
         expect(socket?.closed).toBe(true);
     });
 
-    it('calls no still picture live while LiveKit is out of reach, and takes the view up again after', async () => {
+    it('calls a view live once its picture comes, not as soon as the game says that it sends one', async () => {
         vi.useFakeTimers({ toFake: ['setInterval'] });
-        const aSecond = async () => {
-            act(() => vi.advanceTimersByTime(1000));
-            await settle();
-        };
+        const socket = await open();
+        socket?.say(HELLO);
+        socket?.say({ type: 'state', state: 'live' });
+        await settle();
+        await aSecond();
+        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+
+        const track = videoTrack();
+        track.still = true;
+        act(() => livekit.rooms[0]?.emit('trackSubscribed', track));
+        await aSecond();
+        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+
+        track.still = false;
+        await aSecond();
+        expect(screen.getByText(en.views.states.live)).toBeTruthy();
+    });
+
+    it('calls no still or empty picture live, and takes the view up again after', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval'] });
         const socket = await open();
         socket?.say(HELLO);
         socket?.say({ type: 'state', state: 'live' });
@@ -240,27 +256,23 @@ describe('ViewerDialog', () => {
         const track = videoTrack();
         act(() => room?.emit('trackSubscribed', track));
         await aSecond();
-
-        // Only the signal is lost: the picture still comes.
-        act(() => room?.emit('signalReconnecting'));
         await aSecond();
-        expect(screen.getByText(en.views.states.live)).toBeTruthy();
 
         track.still = true;
         await aSecond();
+        expect(screen.getByText(en.views.states.live)).toBeTruthy();
+        await aSecond();
         expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
-        expect(screen.queryByText(en.views.states.live)).toBeNull();
 
         track.still = false;
-        act(() => room?.emit('reconnected'));
         await aSecond();
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
+        expect(screen.getByText(en.views.size(960, 540))).toBeTruthy();
 
         // Another room of the same name, once LiveKit itself started again: another track, counted anew.
-        act(() => room?.emit('reconnecting'));
-        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
         act(() => room?.emit('trackUnsubscribed', track));
-        act(() => room?.emit('reconnected'));
+        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+        expect(screen.queryByText(en.views.size(960, 540))).toBeNull();
         act(() => room?.emit('trackSubscribed', videoTrack()));
         await aSecond();
         await aSecond();

@@ -45,6 +45,9 @@ const START: ViewStream = {
 /** Whether this browser can receive a view: LiveKit's client needs WebRTC. */
 const canReceive = () => typeof RTCPeerConnection !== 'undefined';
 
+/** Seconds in a row without a new frame that end a live picture. */
+const STILL_AFTER = 2;
+
 /**
  * The view of the player under `netId`, shown in `video` while the component lives. Observer's
  * socket says where the view stands and where to join its room on the owner's LiveKit server; the
@@ -55,8 +58,8 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
     const [stream, setStream] = useState<ViewStream>(() =>
         canReceive() ? START : { ...START, phase: 'browser' },
     );
-    // Cut off from LiveKit for now, which Observer does not know: it goes on saying that the view is live.
-    const [cut, setCut] = useState(false);
+    // Observer says that the game sends its view, not whether it reaches this browser.
+    const [moving, setMoving] = useState(false);
 
     useEffect(() => {
         if (!canReceive()) {
@@ -69,8 +72,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         // Ended, refused or out of LiveKit's reach: nothing said after that counts.
         let over = false;
         let last: { at: number; frames: number; bytes: number } | null = null;
-        // LiveKit's client tries to get back to its server, for up to a minute.
-        let retrying = false;
+        let still = 0;
         const update = (change: Partial<ViewStream>) => setStream((current) => ({ ...current, ...change }));
 
         // No picture can come: leaving at once spares the player's game from sending it.
@@ -106,23 +108,12 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     fail('unreachable');
                 }
             });
-            // The picture may still come while only the signal is lost: the tally says whether it does.
-            joined.on(RoomEvent.SignalReconnecting, () => {
-                retrying = true;
-            });
-            joined.on(RoomEvent.Reconnecting, () => {
-                retrying = true;
-                setCut(true);
-            });
-            joined.on(RoomEvent.Reconnected, () => {
-                retrying = false;
-                setCut(false);
-            });
             joined.on(RoomEvent.TrackSubscribed, (subscribed: RemoteTrack) => {
                 if (subscribed.kind !== Track.Kind.Video || video.current === null) {
                     return;
                 }
                 last = null;
+                still = 0;
                 track = subscribed as RemoteVideoTrack;
                 track.attach(video.current);
             });
@@ -130,6 +121,8 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                 if (unsubscribed === track) {
                     track.detach();
                     track = null;
+                    setMoving(false);
+                    update({ size: null, fps: null, bytesPerSecond: null });
                 }
             });
             await joined.connect(url, token, { autoSubscribe: true });
@@ -174,7 +167,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                 return;
             }
             void watched.getReceiverStats().then((stats) => {
-                if (stats === undefined || gone) {
+                if (stats === undefined || gone || watched !== track) {
                     return;
                 }
                 const now = {
@@ -184,6 +177,10 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                 };
                 const before = last;
                 last = now;
+                still = now.frames > (before?.frames ?? 0) ? 0 : still + 1;
+                if (still === 0 || still >= STILL_AFTER) {
+                    setMoving(still === 0);
+                }
                 const size =
                     stats.frameWidth !== undefined && stats.frameHeight !== undefined
                         ? { width: stats.frameWidth, height: stats.frameHeight }
@@ -192,7 +189,6 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     update({ size });
                     return;
                 }
-                setCut(retrying && now.frames === before.frames);
                 const seconds = (now.at - before.at) / 1000;
                 update({
                     size,
@@ -241,5 +237,5 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         };
     }, [netId, video]);
 
-    return cut && stream.phase === 'live' ? { ...stream, phase: 'connecting' } : stream;
+    return stream.phase === 'live' && !moving ? { ...stream, phase: 'connecting' } : stream;
 }
