@@ -19,7 +19,7 @@ export const views = {
     },
     askingHint: 'Their game starts sending its view within a few seconds.',
     stalledHint:
-        "The player's game has not said for a few seconds that it still sends its view: a game that stopped answering, or lost its way to the server.",
+        "Nothing new from the player's game for a few seconds: it stopped answering, or the connection was lost on the way.",
     facts: {
         picture: 'Picture',
         frameRate: 'Frame rate',

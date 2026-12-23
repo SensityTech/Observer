@@ -110,8 +110,8 @@ const videoTrack = () => {
                 timestamp: at,
                 framesDecoded: frames,
                 bytesReceived: bytes,
-                frameWidth: 960,
-                frameHeight: 540,
+                // A browser gives no size before the first frame it decodes.
+                ...(frames > 0 && { frameWidth: 960, frameHeight: 540 }),
             });
         },
     };
@@ -264,7 +264,7 @@ describe('ViewerDialog', () => {
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
     });
 
-    it('calls no still or empty picture live, and takes the view up again after', async () => {
+    it('pauses on the last picture once no other comes, and takes the view up again after', async () => {
         vi.useFakeTimers({ toFake: ['setInterval'] });
         const socket = await open();
         socket?.say(HELLO);
@@ -280,7 +280,9 @@ describe('ViewerDialog', () => {
         await aSecond();
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
         await aSecond();
-        expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
+        expect(screen.getByText(en.views.states.stalled)).toBeTruthy();
+        expect(screen.getByText(en.views.stalledHint)).toBeTruthy();
+        expect(document.querySelector('video')?.className).not.toContain('hidden');
 
         track.still = false;
         await aSecond();

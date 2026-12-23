@@ -47,7 +47,7 @@ const START: ViewStream = {
 /** Whether this browser can receive a view: LiveKit's client needs WebRTC. */
 const canReceive = () => typeof RTCPeerConnection !== 'undefined';
 
-/** Seconds in a row without a new frame that end a live picture. */
+/** Seconds in a row without a new frame after which a picture is no longer live. */
 const STILL_AFTER = 2;
 
 /**
@@ -251,5 +251,8 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         };
     }, [netId, video]);
 
-    return stream.phase === 'live' && !moving ? { ...stream, phase: 'connecting' } : stream;
+    if (stream.phase !== 'live' || moving) {
+        return stream;
+    }
+    return { ...stream, phase: stream.size === null ? 'connecting' : 'stalled' };
 }

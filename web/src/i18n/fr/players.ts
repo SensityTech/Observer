@@ -336,7 +336,7 @@ export const views = section('views', {
     },
     askingHint: 'Son jeu commence à envoyer sa vue d’ici quelques secondes.',
     stalledHint:
-        'Le jeu du joueur n’a pas redit depuis quelques secondes qu’il envoie sa vue\u00a0: un jeu qui ne répond plus, ou qui a perdu le serveur.',
+        'Rien de neuf du jeu du joueur depuis quelques secondes\u00a0: il ne répond plus, ou la connexion s’est coupée en route.',
     facts: {
         picture: 'Image',
         frameRate: 'Fréquence d’images',

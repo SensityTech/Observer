@@ -11,6 +11,7 @@ import { LoadAgain } from '../components/LoadAgain';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
 import { useViewStream, type ViewPhase } from './useViewStream';
 import '../i18n/en/views';
 
@@ -134,7 +135,10 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
                     autoPlay
                     muted
                     playsInline
-                    className={shown ? 'size-full object-contain' : 'hidden'}
+                    className={cn(
+                        shown ? 'size-full object-contain transition-opacity' : 'hidden',
+                        stream.phase === 'stalled' && 'opacity-50',
+                    )}
                 />
                 {!shown && problem === null && <span className="skeleton absolute inset-0 rounded-none" />}
             </figure>
