@@ -260,7 +260,9 @@ pub(crate) enum Effect {
         reason: Miss,
     },
     AutoSkipped {
+        /// When it would have happened: later than `occurrence`, its own time, once someone moved it.
         at: Timestamp,
+        occurrence: Timestamp,
         started_at: Timestamp,
     },
     /// The schedule's restart came while no one was online.
@@ -530,7 +532,8 @@ impl State {
             };
             if let Some(skip) = self.auto_skip {
                 effects.push(Effect::AutoSkipped {
-                    at: skip.at,
+                    at: self.due(skip.at),
+                    occurrence: skip.at,
                     started_at: skip.started_at,
                 });
             }

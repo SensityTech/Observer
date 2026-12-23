@@ -651,6 +651,15 @@ fn applied_details(applied: &Applied) -> (AuditAction, Value) {
     }
 }
 
+/// What the audit log keeps of a restart a start skipped: its own time too, once someone moved it.
+fn auto_skipped_details(at: Timestamp, occurrence: Timestamp, started_at: Timestamp) -> Value {
+    let mut details = json!({ "at": at, "reason": "recentStart", "startedAt": started_at });
+    if occurrence != at {
+        details["occurrence"] = json!(occurrence);
+    }
+    details
+}
+
 /// The audit entry an effect calls for, if any: a user's action, or what the schedule did by
 /// itself.
 fn record(effect: &Effect, caller: Option<&Caller>, server: &str) -> Option<Record> {
@@ -681,9 +690,16 @@ fn record(effect: &Effect, caller: Option<&Caller>, server: &str) -> Option<Reco
                     .details(details),
             )
         }
-        Effect::AutoSkipped { at, started_at } => Some(
-            system(AuditAction::ScheduledRestartSkipped)
-                .details(json!({ "at": at, "reason": "recentStart", "startedAt": started_at })),
+        Effect::AutoSkipped {
+            at,
+            occurrence,
+            started_at,
+        } => Some(
+            system(AuditAction::ScheduledRestartSkipped).details(auto_skipped_details(
+                *at,
+                *occurrence,
+                *started_at,
+            )),
         ),
         Effect::EmptySkipped(target) => Some(
             system(AuditAction::ScheduledRestartSkipped)
@@ -746,6 +762,31 @@ mod tests {
             children: Vec::new(),
             cores: None,
         }
+    }
+
+    #[test]
+    fn a_restart_a_start_skips_is_recorded_at_the_time_it_was_moved_to_with_its_own() {
+        let ts = |text: &str| text.parse::<Timestamp>().unwrap();
+        let four = ts("2026-10-28T03:00:00Z");
+        let started = ts("2026-10-28T02:50:00Z");
+
+        assert_eq!(
+            auto_skipped_details(ts("2026-10-28T03:30:00Z"), four, started),
+            json!({
+                "at": "2026-10-28T03:30:00Z",
+                "occurrence": "2026-10-28T03:00:00Z",
+                "reason": "recentStart",
+                "startedAt": "2026-10-28T02:50:00Z",
+            })
+        );
+        assert_eq!(
+            auto_skipped_details(four, four, started),
+            json!({
+                "at": "2026-10-28T03:00:00Z",
+                "reason": "recentStart",
+                "startedAt": "2026-10-28T02:50:00Z",
+            })
+        );
     }
 
     #[tokio::test]

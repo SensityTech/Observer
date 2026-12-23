@@ -750,6 +750,7 @@ fn a_start_by_hand_shortly_before_a_fixed_time_skips_it() {
         started,
         [Effect::AutoSkipped {
             at: ts("2026-10-28T03:00:00Z"),
+            occurrence: ts("2026-10-28T03:00:00Z"),
             started_at: ts("2026-10-28T02:50:00Z"),
         }]
     );
@@ -854,6 +855,7 @@ fn a_start_by_hand_after_a_scheduled_restart_that_ended_stopped_skips_the_next_t
             started,
             [Effect::AutoSkipped {
                 at: ts("2026-10-28T15:00:00Z"),
+                occurrence: ts("2026-10-28T15:00:00Z"),
                 started_at: ts("2026-10-28T14:50:00Z"),
             }],
             "stopped as generation {stopped_generation}"
@@ -1123,11 +1125,16 @@ fn delayed_to_half_past_four(skip_after_start: u32) -> Sim {
     sim
 }
 
-fn auto_skipped(effects: &[Effect]) -> Vec<(Timestamp, Timestamp)> {
+/// When each restart a start skipped would have happened, its own time, and that start.
+fn auto_skipped(effects: &[Effect]) -> Vec<(Timestamp, Timestamp, Timestamp)> {
     effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::AutoSkipped { at, started_at } => Some((*at, *started_at)),
+            Effect::AutoSkipped {
+                at,
+                occurrence,
+                started_at,
+            } => Some((*at, *occurrence, *started_at)),
             _ => None,
         })
         .collect()
@@ -1146,7 +1153,10 @@ fn a_one_off_before_a_delayed_time_takes_the_delay_with_it_when_a_start_would_sk
 
     let four = ts("2026-10-28T03:00:00Z");
     assert_eq!(said, Some(four));
-    assert_eq!(auto_skipped(&started), [(four, ts("2026-10-28T03:10:20Z"))]);
+    assert_eq!(
+        auto_skipped(&started),
+        [(ts("2026-10-28T03:30:00Z"), four, ts("2026-10-28T03:10:20Z"))]
+    );
     assert_eq!(listed.at, four);
     assert!(matches!(listed.skipped, Some(Skipped::RecentStart { .. })));
     assert_eq!(after, []);
@@ -1243,12 +1253,12 @@ fn a_start_between_the_two_times_of_a_delayed_restart_skips_it_when_it_comes_too
 
     assert_eq!(
         crashed_at_ten_past(&mut soon),
-        (vec![(four, ts(ten_past))], vec![])
+        (vec![(half_past, four, ts(ten_past))], vec![])
     );
     assert_eq!(crashed_at_ten_past(&mut far), (vec![], vec![half_past]));
     assert_eq!(
         crashed_at_ten_past(&mut given_back),
-        (vec![(four, ts(ten_past))], vec![])
+        (vec![(half_past, four, ts(ten_past))], vec![])
     );
 }
 
@@ -1724,6 +1734,7 @@ fn a_restart_by_hand_before_the_one_off_leaves_the_one_it_replaced_skipped_when_
     )));
     assert!(restarted.contains(&Effect::AutoSkipped {
         at: ts("2026-10-28T03:00:00Z"),
+        occurrence: ts("2026-10-28T03:00:00Z"),
         started_at: ts("2026-10-28T02:10:00Z"),
     }));
     assert_eq!(restarts(&rest), []);
