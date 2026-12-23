@@ -11,6 +11,7 @@ type Handler = (...args: unknown[]) => void;
 /** The rooms the dialog joined, and whether the next one fails to connect. */
 const livekit = vi.hoisted(() => ({
     rooms: [] as {
+        options: { disconnectOnPageLeave?: boolean };
         url?: string;
         token?: string;
         left: boolean;
@@ -25,7 +26,7 @@ vi.mock('livekit-client', () => {
         token?: string;
         left = false;
         handlers = new Map<string, Handler>();
-        constructor() {
+        constructor(readonly options: { disconnectOnPageLeave?: boolean }) {
             livekit.rooms.push(this);
         }
         on(event: string, handler: Handler) {
@@ -78,6 +79,12 @@ class FakeSocket extends EventTarget {
         const message = new MessageEvent('message', { data: JSON.stringify(data) });
         act(() => {
             this.dispatchEvent(message);
+        });
+    }
+
+    drop() {
+        act(() => {
+            this.dispatchEvent(new Event('close'));
         });
     }
 }
@@ -280,6 +287,28 @@ describe('ViewerDialog', () => {
         expect(screen.getByText(en.views.frameRate(20))).toBeTruthy();
     });
 
+    it('goes on saying that Observer was lost, whatever LiveKit does after', async () => {
+        const socket = await open();
+        socket?.say(HELLO);
+        socket?.say({ type: 'state', state: 'live' });
+        await settle();
+        socket?.drop();
+        expect(screen.getByText(en.views.lost)).toBeTruthy();
+        expect(livekit.rooms[0]?.left).toBe(true);
+
+        act(() => livekit.rooms[0]?.emit('disconnected'));
+        expect(screen.getByText(en.views.lost)).toBeTruthy();
+        expect(screen.queryByText(en.views.unreachable)).toBeNull();
+    });
+
+    it('stays in the room when the browser asks whether to leave the page, as the answer may be no', async () => {
+        const socket = await open();
+        socket?.say(HELLO);
+        await settle();
+
+        expect(livekit.rooms[0]?.options.disconnectOnPageLeave).toBe(false);
+    });
+
     it('leaves it to Observer to say why the view ended when it closes the room', async () => {
         const socket = await open();
         socket?.say(HELLO);
@@ -308,15 +337,19 @@ describe('ViewerDialog', () => {
         expect(socket?.closed).toBe(true);
     });
 
-    it('says why a view could not begin, and why it ended', async () => {
+    it('says why a view could not begin, and why it ended, and leaves it', async () => {
         const refused = await open();
         refused?.say({ type: 'refused', error: { code: 'too_many_views', params: { max: 3 } } });
         expect(screen.getByText(en.errors.too_many_views({ max: 3 }))).toBeTruthy();
         cleanup();
 
         const ended = await open();
+        ended?.say(HELLO);
+        await settle();
         ended?.say({ type: 'ended', reason: 'left' });
         expect(screen.getByText(en.views.ended.left('Ada'))).toBeTruthy();
+        expect(livekit.rooms[0]?.left).toBe(true);
+        expect(ended?.closed).toBe(true);
     });
 
     it('closes the socket and leaves the room when the dialog goes, which ends the watching', async () => {

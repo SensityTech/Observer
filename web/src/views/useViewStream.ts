@@ -69,34 +69,39 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
         let room: Room | null = null;
         let track: RemoteVideoTrack | null = null;
         let gone = false;
-        // Ended, refused or out of LiveKit's reach: nothing said after that counts.
+        // Ended, refused, or cut off from Observer or LiveKit: nothing said after that counts.
         let over = false;
         let last: { at: number; frames: number; bytes: number } | null = null;
         let still = 0;
         const update = (change: Partial<ViewStream>) => setStream((current) => ({ ...current, ...change }));
 
-        // No picture can come: leaving at once spares the player's game from sending it.
-        const fail = (phase: 'unreachable' | 'outdated') => {
+        // The first reason stays. Leaving at once spares the player's game from sending a view for nobody.
+        const stop = (change: Partial<ViewStream>) => {
             if (gone || over) {
                 return;
             }
             over = true;
             socket?.close();
             void room?.disconnect();
-            update({ phase });
+            update(change);
         };
         const forbidden = ({ effectiveDirective }: SecurityPolicyViolationEvent) => {
             if (effectiveDirective === 'connect-src') {
-                fail('outdated');
+                stop({ phase: 'outdated' });
             }
         };
         // LiveKit's client loads with the first view, not with the panel.
         const join = async (url: string, token: string) => {
             const { DisconnectReason, Room, RoomEvent, Track } = await import('livekit-client');
-            if (gone) {
+            if (gone || over) {
                 return;
             }
-            const joined = new Room({ adaptiveStream: false, dynacast: false });
+            const joined = new Room({
+                adaptiveStream: false,
+                dynacast: false,
+                // The browser may ask first, and the answer be to stay.
+                disconnectOnPageLeave: false,
+            });
             room = joined;
             document.addEventListener('securitypolicyviolation', forbidden);
             joined.on(RoomEvent.Disconnected, (reason) => {
@@ -105,7 +110,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     reason === DisconnectReason.ROOM_DELETED ||
                     reason === DisconnectReason.PARTICIPANT_REMOVED;
                 if (!byObserver) {
-                    fail('unreachable');
+                    stop({ phase: 'unreachable' });
                 }
             });
             joined.on(RoomEvent.TrackSubscribed, (subscribed: RemoteTrack) => {
@@ -141,7 +146,9 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
             switch (parsed.type) {
                 case 'hello':
                     update({ until: parsed.until });
-                    join(parsed.livekit.url, parsed.livekit.token).catch(() => fail('unreachable'));
+                    join(parsed.livekit.url, parsed.livekit.token).catch(() =>
+                        stop({ phase: 'unreachable' }),
+                    );
                     break;
                 case 'state':
                     update({ phase: parsed.state });
@@ -150,12 +157,10 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     update({ viewers: parsed.count });
                     break;
                 case 'ended':
-                    over = true;
-                    update({ phase: 'ended', reason: parsed.reason });
+                    stop({ phase: 'ended', reason: parsed.reason });
                     break;
                 case 'refused':
-                    over = true;
-                    update({ phase: 'refused', refusal: parsed.error });
+                    stop({ phase: 'refused', refusal: parsed.error });
                     break;
             }
         };
@@ -205,7 +210,7 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                     return;
                 }
                 if (opened === null) {
-                    update({ phase: 'lost' });
+                    stop({ phase: 'lost' });
                     return;
                 }
                 socket = opened;
@@ -214,17 +219,9 @@ export function useViewStream(netId: number, video: RefObject<HTMLVideoElement |
                         message(event.data);
                     }
                 });
-                socket.addEventListener('close', () => {
-                    if (!gone && !over) {
-                        update({ phase: 'lost' });
-                    }
-                });
+                socket.addEventListener('close', () => stop({ phase: 'lost' }));
             },
-            () => {
-                if (!gone) {
-                    update({ phase: 'lost' });
-                }
-            },
+            () => stop({ phase: 'lost' }),
         );
 
         return () => {
