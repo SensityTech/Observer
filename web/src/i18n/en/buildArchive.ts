@@ -69,7 +69,7 @@ export const buildArchive = {
     },
     ownerOnly: 'Only the owner changes the build archive.',
     changedElsewhere:
-        'Someone changed these settings meanwhile. Save to replace their change, or discard yours to see it.',
+        'These settings were changed in another session. Discard your changes to see theirs, then make yours again.',
     saved: 'The build archive settings are saved.',
     discarded: 'Your changes were discarded.',
     modes: {

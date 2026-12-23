@@ -423,7 +423,7 @@ export const buildArchive = section('buildArchive', {
     },
     ownerOnly: 'Seul le propriétaire modifie l’archive des builds.',
     changedElsewhere:
-        'Quelqu’un a modifié ces réglages entre-temps. Enregistrez pour remplacer sa modification, ou abandonnez la vôtre pour la voir.',
+        'Ces réglages ont été modifiés dans une autre session. Abandonnez vos changements pour voir les siens, puis refaites les vôtres.',
     saved: 'Les réglages de l’archive des builds sont enregistrés.',
     discarded: 'Vos modifications ont été abandonnées.',
     modes: {
