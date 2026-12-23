@@ -74,9 +74,9 @@ server events, and your own resources decide what to do with them.
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
-- **Player views.** What a connected player sees, live, opened from their profile, the players list
-  or the live map. Their game sends its view to a LiveKit server of your own, where the panel watches
-  it. Off until the owner turns it on and sets up the server.
+- **Player views.** What a connected player sees, live, opened wherever a player is named, and from the
+  live map. Their game sends its view to a LiveKit server of your own, where the panel watches it. Off
+  until the owner turns it on and sets up the server.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
@@ -526,13 +526,14 @@ question **Restart** asks before it disconnects everyone offers the same with **
 a phone, it is **Plan a restart…** in the **Actions** menu.
 
 **Restart in** 5, 10, 15 or 30 minutes, or an hour, plans a single restart in one press. It takes the
-place of the schedule's next restart: plan one at 17:00 for five minutes later, and FXServer restarts
-at 17:05 and not at 18:00. Cancel it before its time and 18:00 comes back. It does too when FXServer
-stops, or starts again on its own, before the planned time, unless the schedule skips a restart that
-comes so soon after a start. Turn **Instead of the next one** off to keep both, however close they are.
-With an interval there is nothing to choose: it counts again from the single restart. **Another time…**
-takes any number of minutes, or a time of day. The next restart of the schedule can also move by 5
-minutes to an hour, or be skipped, and a skipped one comes back with **Restore**.
+place of the schedule's next restart: plan one at 17:00 for five minutes later, and FXServer restarts at
+17:05 and not at 18:00. Cancel it before its time and 18:00 comes back. It does too when FXServer stops,
+or starts again on its own, before the planned time, unless the schedule skips a restart that comes so
+soon after a start. Turn **Instead of the next one** off to keep both, however soon the next one comes
+after yours; when it comes first, it drops yours. With an interval there is nothing to choose: it counts
+again from the single restart. **Another time…** takes any number of minutes, or a time of day. The next
+restart of the schedule can also move by 5 minutes to an hour, or be skipped, and a skipped one comes
+back with **Restore**.
 
 Your resources hear of all of it, and warn the players: `observer:restartScheduled` at once when the
 restart comes inside the schedule's warnings, then at each one. With the default warnings, a restart
@@ -1054,13 +1055,14 @@ same text.
 - **File** is the whole text, with line numbers, and the checks of the [server setup](#the-server-setup-page)
   read again as you type: what blocks a start, what FXServer will skip, with the file and the line.
 
-A save rewrites only what you changed: comments, blank lines, order, line ends and a byte order mark
-stay as they were. It asks for your password, applies at the next start of FXServer, and is refused
-when the file on disk is no longer the one you started from. **See the changes** shows the lines a
-save would change before you save. Ctrl S (⌘ S on a Mac) saves too, here and on every page of the
-Settings, and leaving either with something not saved asks first, whether for another page or another
-server, to sign out or to close the tab. What is typed in a dialog, such as a new role or a ban
-template, goes with it without a question.
+A save rewrites only what you changed: comments, blank lines, order, line ends and a byte order mark stay
+as they were. It asks for your password, applies at the next start of FXServer, and is refused when the
+file on disk is no longer the one you started from. **See the changes** shows the lines a save would
+change before you save. Ctrl S (⌘ S on a Mac) saves too, here and on every page of the Settings, and
+leaving either with something not saved asks first, whether for another page or another server, to sign
+out or to close the tab. What is typed in a dialog, such as a new role or a ban template, goes with it
+without a question. So do a new password, a hub's pairing string, and the forms that add or rename a
+server or a node.
 
 Secrets never reach the browser. The values of `sv_licenseKey`, `mysql_connection_string`,
 `rcon_password`, `sv_tebexSecret`, `steam_webApiKey`, a Discord webhook's token and anything else the
@@ -2330,10 +2332,11 @@ cadence once they are cheap again. Observer keeps the list in memory only: nothi
 
 ## Player views
 
-**Watch** shows what a connected player sees in their game, live, in a window of the panel: on their
-profile, beside them in the players list, and on the [live map](#live-map) once they are selected.
-The window says where the view stands, its picture size, frame rate and data rate, who else of the
-staff watches, and goes full screen. Watching takes **Watch a player's view**, a permission of its own.
+**Watch** shows what a connected player sees in their game, live, in a window of the panel. It is on
+their profile, in the players column, in the menu a player has on the Players page and in the Logs, and
+on the [live map](#live-map) once they are selected. The window says where the view stands, its picture
+size, frame rate and data rate, who else of the staff watches, and goes full screen. Watching takes
+**Watch a player's view**, a permission of its own.
 
 The views go through a [LiveKit](https://livekit.io) server of your own, which Observer needs and does
 not run. The owner sets it up under **Settings › LiveKit**, with the password again: its address, such
@@ -2374,8 +2377,9 @@ Observer.
   someone watches it, and ten seconds more, so that a reload finds it running.
 - **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the feature
   off, and when the watcher's account loses the permission. When the LiveKit server changes, a view under
-  way goes on until someone watches that player again, through the new one. Observer asks FXServer for
-  the views four times a second; without an ask for 15 seconds, the resource stops every view.
+  way goes on through the old one until someone watches that player again: it then ends for those who
+  watched it, and another starts through the new one. Observer asks FXServer for the views four times a
+  second; without an ask for 15 seconds, the resource stops every view.
 - **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
   picture in GTA V only. A LiveKit server, set up as above. In the panel, a browser with WebRTC: a
   recent Chrome, Edge, Firefox or Safari. The feature applies from the next start of FXServer.
@@ -2388,12 +2392,14 @@ to give a page the game's picture.
 
 ## Death recordings
 
-The staff mark the players they want to keep an eye on. While a marked player plays, their game keeps
-the last minutes of its view, through the player views' resource: 640 × 360 at 15 frames a second and
-about half a megabit a second, kept in the game's memory only. When a marked player dies, or kills
-another player, the resource asks the games of the two for what they kept, which they post to
-FXServer's HTTP port in parts of a megabyte, and Observer stores it as a recording: the victim's view, the killer's, or both. The panel plays a recording as it plays a live
-view, and keeps it from the retention or deletes it.
+The staff mark the players they want to keep an eye on. While a marked player plays, their game keeps the
+last minutes of its view, through the player views' resource: 640 × 360 at 15 frames a second and about
+half a megabit a second, kept in the game's memory only. When a marked player dies, or kills another
+player, the resource asks the games of the two for what they kept, which they post to FXServer's HTTP
+port in parts of a megabyte, and Observer stores it as a recording: the victim's view, the killer's, or
+both. The panel plays the two views side by side, on one clock, and keeps a recording from the retention
+or deletes it. Playing one takes WebCodecs, which browsers give only to a panel reached over HTTPS, or
+opened on the machine Observer runs on.
 
 - **Two permissions.** **Watch the death recordings** lists and plays them and shows who is marked;
   **Manage the death recordings** marks and unmarks players, keeps a recording and deletes one. A
@@ -2406,7 +2412,7 @@ view, and keeps it from the retention or deletes it.
 - **Retention.** As each recording is made, the oldest ones past the number kept go, their files
   with them, but for those the staff kept: a kept recording never goes by itself.
 - **Where they are.** `data/recordings/<id>/victim.pov` and `killer.pov` (`data/servers/<id>/recordings/`
-  for another server), each the records the game sent, in the player views' format; their list is in
+  for another server), each the records the game sent, in a format of Observer's own; their list is in
   `observer.sqlite3`. A recording whose parts stop coming is kept with what came after a minute.
 - **The player is not told,** as with a live view. It needs the player views on: the feature applies
   from the next start of FXServer.
