@@ -74,9 +74,9 @@ server events, and your own resources decide what to do with them.
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
-- **Player views.** What a connected player sees, live, opened wherever a player is named, and from the
-  live map. Their game sends its view to a LiveKit server of your own, where the panel watches it. Off
-  until the owner turns it on and sets up the server.
+- **Player views.** What a connected player sees, live, opened from their profile, the players column,
+  the Players page, the Logs or the live map. Their game sends its view to a LiveKit server of your own,
+  where the panel watches it. Off until the owner turns it on and sets up the server.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
@@ -1061,8 +1061,8 @@ file on disk is no longer the one you started from. **See the changes** shows th
 change before you save. Ctrl S (⌘ S on a Mac) saves too, here and on every page of the Settings, and
 leaving either with something not saved asks first, whether for another page or another server, to sign
 out or to close the tab. What is typed in a dialog, such as a new role or a ban template, goes with it
-without a question. So do a new password, a hub's pairing string, and the forms that add or rename a
-server or a node.
+without a question. So do a new password, a hub's pairing string, a server's new name, and whatever is
+typed but not added yet, such as a server, a node or an SSH key.
 
 Secrets never reach the browser. The values of `sv_licenseKey`, `mysql_connection_string`,
 `rcon_password`, `sv_tebexSecret`, `steam_webApiKey`, a Discord webhook's token and anything else the
