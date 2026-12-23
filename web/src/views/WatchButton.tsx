@@ -32,12 +32,12 @@ type WatchButtonProps = {
     iconOnly?: boolean;
 };
 
-/** Opens the view of a connected player; nothing while the user may not watch. */
+/** Opens the view of a connected player. Nothing while the user may not watch, unless a view is open. */
 export function WatchButton({ watched, size, className, iconOnly = false }: WatchButtonProps) {
     const { t } = useI18n();
     const canWatch = useCanWatch();
     const [open, setOpen] = useState(false);
-    if (!canWatch) {
+    if (!canWatch && !open) {
         return null;
     }
     return (
